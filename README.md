@@ -6,6 +6,7 @@ Setup:
     python -m venv .venv
     .venv\Scripts\activate
     pip install -r requirements.txt
+    python -m playwright install chromium
     copy .env.example .env
     python -m backend.auth_setup
     run.bat
@@ -57,7 +58,32 @@ under their message. Theme (System/Light/Dark) and Log out are in the account me
 
 Self-check for the status/tool parsing: `python -m backend.agents`
 
-## Differences from the spec (checked against Claude Code 2.1.316)
+## Research, attachments, screenshots
+
+- **Research:** the Planner has `WebSearch` and `WebFetch` (still no Edit/Write). `prompts/planner.md` tells it to
+  look things up when a decision depends on current docs, versions, APIs or comparisons, and to cite the URLs.
+- **Attachments:** both composers take images and PDFs from the paperclip button, Ctrl+V (images) or drag-and-drop
+  anywhere over the chat column / side thread (a dashed drop zone shows). Previews with remove buttons appear above
+  the text box; a message can be attachments only. PNG, JPG, WebP, GIF and PDF up to 20MB each; the type comes from
+  the file's first bytes, never its name. Files go to `<workspace>/.sgc/attachments/<random>.<ext>`.
+  The Planner's prompt lists their full paths and tells it to Read them; it can hand a path to the Executor.
+- **Serving:** `GET /api/runs/<id>/files/<attachments|screenshots>/<name>` needs a login like every route, and only
+  serves names like `abc.png` (letters, digits, `._-`; png/jpg/gif/webp/pdf; no slashes) that resolve inside that
+  run's `.sgc/attachments` or `.sgc/screenshots`, with `nosniff`. Uploads are a raw POST body (not multipart) so the
+  20MB cap holds while the file streams in.
+- **Screenshots:** `python tools/screenshot.py <url-or-html-file> <name>` (run from the workspace) saves full-page
+  `.sgc/screenshots/round-<N>-<name>-1440.png` and `-390.png` and prints any page errors. The backend sets
+  `SGC_ROUND` and appends the helper's full path to every Executor instruction. Screenshots written during a round
+  are attached to the Executor's message (thumbnails, click to enlarge) and listed in the Planner's prompt, which
+  tells it to Read them and review the UI before marking visual work DONE. The helper runs with the `python` on
+  PATH, so that one needs `playwright` (from requirements.txt) and its Chromium.
+- **Git:** new workspaces get `.sgc/attachments/` and `.sgc/screenshots/` in their default `.gitignore`. Workspaces
+  with an older `.gitignore` are covered by `.sgc/.gitignore` (written the first time either folder is created), so
+  uploads never land in `sgc: round N` commits; only that small `.sgc/.gitignore` does.
+- Prompt changes apply to new runs only (system prompt snapshot), so runs created before this keep the old prompts.
+- Tests: `python -m backend.test_attachments` (upload limit, type sniffing, path traversal, auth/Origin).
+
+## Differences from the spec (checked against Claude Code 2.1.316, re-checked on 2.1.317)
 
 All spec flags exist. Changes:
 - System prompts use `--append-system-prompt-file prompts/*.md` (works, but isn't listed in `--help`). `claude` resolves
