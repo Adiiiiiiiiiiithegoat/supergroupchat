@@ -143,6 +143,17 @@ body.sb-collapsed #sidebar { margin-left: -272px; }
 .chead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-height: 26px; flex-wrap: wrap; }
 .chead .name { font-weight: 600; font-size: 13.5px; }
 .chead time, .bubble-meta { font-size: 12px; color: var(--muted); }
+.chead .model { font: 11.5px var(--mono); color: var(--muted); }
+select { font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--field-border); border-radius: 10px; padding: 0 8px; min-height: 38px; }
+select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mpick { display: grid; grid-template-columns: 76px 1fr; gap: 6px 8px; align-items: center; padding: 4px 10px; }
+.mpick label { font-size: 13px; font-weight: 600; }
+.mpick .mcustom { grid-column: 2; font-family: var(--mono); font-size: 13px; padding: 7px 10px; }
+#modelMenu { width: 300px; }
+#modelMenu .hint { margin: 2px 10px 6px; }
+#modelBtn { font-size: 12.5px; color: var(--muted); padding: 0 10px; white-space: nowrap; }
+.mpicks { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.mpicks .mpick { padding: 4px 0; }
 .pill.CONTINUE { background: rgb(120 140 93 / .16); color: var(--ok); }
 .pill.DONE { background: rgb(120 140 93 / .22); color: var(--ok); }
 .pill.NEED_ADITYA { background: var(--accent); color: var(--on-pill); }
@@ -168,6 +179,7 @@ body.sb-collapsed #sidebar { margin-left: -272px; }
 /* system & round divider */
 .sys { text-align: center; font-size: 12.5px; color: var(--muted); padding: 0 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sys.long { text-align: left; background: var(--panel); border-radius: 10px; padding: 8px 12px; }
+.sys.alert { text-align: left; background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #E8C98A; border-radius: 10px; padding: 8px 12px; }
 .round-div { display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin-top: 8px; }
 .round-div::before, .round-div::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 
@@ -297,7 +309,8 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   body.sb-open #sidebar { transform: none; }
   body.sb-open #backdrop { display: block; position: fixed; inset: 0; background: rgb(20 20 19 / .35); z-index: 25; }
   #top { padding: 8px 8px 8px 4px; gap: 6px; }
-  .top-meta, #autoChip, #acctBtn { display: none !important; }
+  .top-meta, #autoChip, #acctBtn, #modelText { display: none !important; }
+  #modelBtn { width: 44px; padding: 0; }
   #statusPill { display: inline-flex; }
   #primary { padding: 0 12px; }
   .timeline { padding: 16px 12px 12px; }
@@ -322,6 +335,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
   <symbol id="i-side" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
 </svg>
 
@@ -358,6 +372,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
       <span class="spacer"></span>
       <span id="autoChip" hidden>Auto-resumes <b id="autoAt"></b><button id="cancelAuto">Cancel</button></span>
       <button id="primary" class="primary"></button>
+      <button class="ghost" id="modelBtn" popovertarget="modelMenu" aria-label="Choose models"><svg><use href="#i-chip"/></svg><span id="modelText"></span></button>
       <button class="ghost icon" id="moreBtn" popovertarget="runMenu" title="More" aria-label="Run actions"><svg><use href="#i-more"/></svg></button>
       <button class="ghost icon" id="acctBtn" popovertarget="acctMenu" title="Account" aria-label="Account menu"><svg><use href="#i-user"/></svg></button>
     </header>
@@ -410,6 +425,12 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   </aside>
 </div>
 
+<div id="modelMenu" class="menu" popover>
+  <div class="mlabel">Models for this run</div>
+  <div class="mpick" id="mpPlanner" data-label="Planner"></div>
+  <div class="mpick" id="mpExecutor" data-label="Executor"></div>
+  <p class="hint">Applies from each agent's next turn. Side threads use the Planner model.</p>
+</div>
 <div id="runMenu" class="menu" popover>
   <button id="mArchive"></button>
   <hr>
@@ -433,6 +454,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
     <input id="newPath" placeholder="D:\Projects\my-thing" autocomplete="off" spellcheck="false" required>
     <div class="sb-label" id="recentLabel">Recent workspaces</div>
     <ul class="recent" id="recentList"></ul>
+    <div class="mpicks"><div class="mpick" id="npPlanner" data-label="Planner"></div><div class="mpick" id="npExecutor" data-label="Executor"></div></div>
     <div class="dlg-btns"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Create run</button></div>
   </form>
 </dialog>
@@ -670,7 +692,8 @@ function card(role) {
 function renderMsg(m, inBranch) {
   let e;
   if (m.role === 'system') {
-    e = el('div', 'sys' + (m.content.length > 160 ? ' long' : ''), m.content);
+    e = el('div', 'sys' + (m.content.length > 160 ? ' long' : '') + (m.meta.model_error || m.meta.limit ? ' alert' : ''), m.content);
+    if (e.classList.contains('alert')) e.setAttribute('role', 'alert');
   } else if (m.role === 'aditya') {
     e = el('div', 'mine');
     const note = m.content.startsWith('(note from side thread) ');
@@ -685,6 +708,7 @@ function renderMsg(m, inBranch) {
     e = card(m.role);
     const head = e.querySelector('.chead');
     head.append(el('time', '', clock(m.created_at)));
+    if (m.meta.model) head.append(el('span', 'model', m.meta.model));
     if (m.meta.status) head.append(el('span', `pill ${m.meta.status}`, PILL[m.meta.status] || m.meta.status));
     if (!inBranch) head.append(askBtn(m.id));
     e.querySelector('.md').innerHTML = md(strip(m.content));
@@ -776,7 +800,7 @@ function renderRuns() {
 }
 function renderHeader() {
   const show = !!run;
-  for (const id of ['projBox', 'primary', 'moreBtn', 'statusPill']) $(id).hidden = !show;
+  for (const id of ['projBox', 'primary', 'moreBtn', 'statusPill', 'modelBtn']) $(id).hidden = !show;
   if (!show) return;
   const s = run.status;
   $('projName').textContent = folder(run.workspace);
@@ -798,6 +822,9 @@ function renderHeader() {
   if (run.auto_resume_at) $('autoAt').textContent = new Date(run.auto_resume_at * 1000)
     .toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
   $('moreBtn').dataset.run = run.id;
+  const short = m => m || 'default';
+  $('modelText').textContent = `${short(run.planner_model)} · ${short(run.executor_model)}`;
+  $('modelBtn').title = `Planner: ${short(run.planner_model)} · Executor: ${short(run.executor_model)}`;
 }
 function needsYou() {
   if (!run || speaking[run.main_thread]) return null;
@@ -910,18 +937,56 @@ function openNewRun() {
   $('recentLabel').hidden = !seen.size;
   $('newPath').value = '';
   $('newDlg').returnValue = '';
+  setPick($('npPlanner'), ''); setPick($('npExecutor'), '');
   closeDrawer();
   $('newDlg').showModal();
 }
 $('newDlg').addEventListener('close', async () => {
   const p = $('newPath').value.trim();
   if ($('newDlg').returnValue !== 'ok' || !p) return;
-  const r = await api('/api/runs', {workspace: p});
+  const r = await api('/api/runs', {workspace: p, planner_model: getPick($('npPlanner')), executor_model: getPick($('npExecutor'))});
   upsertRun(r);
   await loadRun(r.id);
   $('input').focus();
 });
 $('newRunBtn').onclick = openNewRun;
+
+// ---------- models: an alias `claude --model` accepts, the CLI default, or a full model name ----------
+const MODELS = [['', 'Default'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku'], ['custom', 'Custom…']];
+for (const box of document.querySelectorAll('.mpick')) {
+  const lbl = el('label', '', box.dataset.label), sel = el('select'), inp = el('input', 'mcustom');
+  sel.id = box.id + 'Sel'; lbl.htmlFor = sel.id;
+  for (const [v, t] of MODELS) { const o = el('option', '', t); o.value = v; sel.append(o); }
+  inp.placeholder = 'Full model name, e.g. claude-sonnet-5-5';
+  inp.setAttribute('aria-label', `${box.dataset.label} model name`);
+  inp.spellcheck = false; inp.autocomplete = 'off'; inp.hidden = true;
+  sel.onchange = () => {
+    inp.hidden = sel.value !== 'custom';
+    if (inp.hidden) box.dispatchEvent(new Event('pick')); else inp.focus();
+  };
+  inp.onchange = () => inp.value.trim() && box.dispatchEvent(new Event('pick'));
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
+  box.append(lbl, sel, inp);
+}
+function setPick(box, v) {
+  const known = MODELS.some(([k]) => k !== 'custom' && k === (v || ''));
+  box.querySelector('select').value = known ? v || '' : 'custom';
+  box.querySelector('input').value = known ? '' : v;
+  box.querySelector('input').hidden = known;
+}
+function getPick(box) {
+  const sel = box.querySelector('select');
+  return sel.value === 'custom' ? box.querySelector('input').value.trim() : sel.value;
+}
+$('modelMenu').addEventListener('beforetoggle', e => {
+  if (e.newState === 'open' && run) { setPick($('mpPlanner'), run.planner_model); setPick($('mpExecutor'), run.executor_model); }
+});
+for (const box of [$('mpPlanner'), $('mpExecutor')]) box.addEventListener('pick', async () => {
+  try {
+    await api(`/api/runs/${run.id}/models`, {planner_model: getPick($('mpPlanner')), executor_model: getPick($('mpExecutor'))});
+    toast(`${box.dataset.label} model: ${getPick(box) || 'default'}, from its next turn.`);
+  } catch { setPick($('mpPlanner'), run.planner_model); setPick($('mpExecutor'), run.executor_model); }
+});
 
 // ---------- header actions ----------
 $('primary').onclick = async () => {

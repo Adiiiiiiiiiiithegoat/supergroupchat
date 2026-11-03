@@ -83,6 +83,31 @@ Self-check for the status/tool parsing: `python -m backend.agents`
 - Prompt changes apply to new runs only (system prompt snapshot), so runs created before this keep the old prompts.
 - Tests: `python -m backend.test_attachments` (upload limit, type sniffing, path traversal, auth/Origin).
 
+## Models
+
+- Each run has a Planner model and an Executor model (the chip button in the header, and the New run dialog):
+  Default (the CLI's), `fable`, `opus`, `sonnet`, `haiku` (the aliases `claude --help` names for `--model`), or
+  Custom for a full model name. Names must match `[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}`: `claude` is a `.cmd` shim
+  and cmd.exe re-parses its arguments, so nothing with spaces or `&|<>^"` gets near it.
+- The model is read per turn and passed as `--model` alongside `--resume`, so a change applies from that agent's
+  next turn in the same session (tested: haiku then sonnet, same session id, the second turn remembered the first).
+  Side threads use the Planner model.
+- Each agent message stores the model that actually answered (`message.model` from the stream-json `assistant`
+  events, main agent only) and shows it next to the name.
+- A rejected model is not a usage limit. Claude Code 2.1.317 answers an unknown name with a 404 "There's an issue
+  with the selected model", and a model the plan doesn't include (`fable` on Pro) with a 429 "You're out of usage
+  credits. Switch to another model" plus a `rate_limit_event` with `errorCode: credits_required` and a reset time.
+  Both are treated as a model error: a highlighted system message with the CLI's text, the loop pauses, nothing is
+  retried and no auto-resume is scheduled. A rejected Executor turn isn't counted or committed.
+
+## Planner subagents
+
+The Planner's tool list includes the subagent tool (`Task` in the init event, called as `Agent`). Tested with a real
+turn on 2.1.317 (twice): a general-purpose subagent started by the Planner had no Write/Edit tools (its ToolSearch
+for them found nothing) and its shell write (`echo ... > file`) was denied by `--permission-prompts none`; the folder
+was unchanged on disk. So subagents stay allowed. If a CLI update changes that, add `Agent Task` to the Planner's
+`--disallowedTools` in `backend/agents.py`.
+
 ## Differences from the spec (checked against Claude Code 2.1.316, re-checked on 2.1.317)
 
 All spec flags exist. Changes:

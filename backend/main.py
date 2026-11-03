@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import auth, db
-from .agents import check_claude_md_exclusion, kill_tree, parse_status, run_turn, strip_status
+from .agents import MODEL_NAME_RE, check_claude_md_exclusion, kill_tree, parse_status, run_turn, strip_status
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.getenv("PORT", "8787"))
@@ -158,8 +158,8 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
     speaking[thread_id] = {"role": role, "since": time.time(), "tool": None}
     await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=True,
                     since=speaking[thread_id]["since"])
-    try:
-        return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork,
+    try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
+        return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, model=run[f"{role}_model"],
                               on_text=on_text, on_tool=on_tool, on_proc=on_proc, env=env)
     finally:
         speaking.pop(thread_id, None)
@@ -187,6 +187,14 @@ def planner_prompt(msgs, ws):
         elif m["meta"].get("to_planner"):
             parts.append(f"[System] {m['content']}")
     return "\n\n---\n\n".join(parts)
+
+
+async def post_model_error(run_id, thread_id, who, res):
+    chosen = db.get_run(run_id)[f"{who.lower()}_model"] or "the default model"
+    await post(run_id, thread_id, "system",
+               f"Claude Code rejected the {who} model ({chosen}). Nothing was retried, and a running loop is paused. "
+               f"Pick another {who} model from the model menu in the header, then Resume or send your message "
+               f"again.\n\n{res['text']}", {"model_error": True})
 
 
 async def post_limit(run_id, thread_id, who, res, loop=False):
@@ -246,6 +254,9 @@ async def planner_step(run_id, thread, pending):
     res = await agent_turn(run_id, thread["id"], "planner", planner_prompt(pending, run["workspace"]), resume=run["planner_session"])
     if res["session_id"]:
         await set_run(run_id, planner_session=res["session_id"])
+    if res["model_error"]:  # inputs stay pending, so Resume with another model retries them
+        await post_model_error(run_id, thread["id"], "Planner", res)
+        return "ERROR"
     if res["limited"]:  # same as an error: inputs stay pending for the retry
         await post_limit(run_id, thread["id"], "Planner", res, loop=want_loop.get(run_id))
         return "ERROR"
@@ -255,7 +266,7 @@ async def planner_step(run_id, thread, pending):
         await post(run_id, thread["id"], "system", f"Planner turn failed. Resume or send a message to retry.\n\n{res['text']}")
         return "ERROR"
     status = parse_status(res["text"])
-    await post(run_id, thread["id"], "planner", res["text"], {"status": status, "tools": res["tools"]})
+    await post(run_id, thread["id"], "planner", res["text"], {"status": status, "tools": res["tools"], "model": res["model"]})
     return status
 
 
@@ -272,6 +283,9 @@ async def executor_step(run_id, thread, instruction):
                            env={"SGC_ROUND": str(n)})
     if res["session_id"]:
         await set_run(run_id, executor_session=res["session_id"])
+    if res["model_error"]:
+        await post_model_error(run_id, thread["id"], "Executor", res)
+        return False
     if res["limited"]:
         await post_limit(run_id, thread["id"], "Executor", res, loop=True)
         return False
@@ -282,7 +296,7 @@ async def executor_step(run_id, thread, instruction):
     new = sorted(f for f in os.listdir(shots) if att_path(ws, "screenshots", f)
                  and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
-               {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"],
+               {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"], "model": res["model"],
                 "attachments": [att_meta("screenshots", f) for f in new]})
     return True
 
@@ -349,6 +363,20 @@ def kick(run_id):
 
 class NewRun(BaseModel):
     workspace: str
+    planner_model: str | None = None
+    executor_model: str | None = None
+
+
+class Models(BaseModel):
+    planner_model: str | None = None
+    executor_model: str | None = None
+
+
+def clean_model(v):
+    v = (v or "").strip()
+    if v and not MODEL_NAME_RE.fullmatch(v):
+        raise HTTPException(400, f"not a model name: {v[:80]}")
+    return v or None
 
 
 class Att(BaseModel):
@@ -408,7 +436,8 @@ def create_run(body: NewRun):
         out, code = git(ws, "commit", "--allow-empty", "-m", "sgc: initial")
         if code:
             raise HTTPException(400, f"git commit failed in workspace: {out}")
-    run_id = db.insert("INSERT INTO runs(workspace, created_at) VALUES(?,?)", ws, db.now())
+    run_id = db.insert("INSERT INTO runs(workspace, created_at, planner_model, executor_model) VALUES(?,?,?,?)",
+                       ws, db.now(), clean_model(body.planner_model), clean_model(body.executor_model))
     db.insert("INSERT INTO threads(run_id, kind) VALUES(?, 'main')", run_id)
     return db.get_run(run_id)
 
@@ -477,6 +506,14 @@ async def message(run_id: int, body: Msg):
     return {"ok": True}
 
 
+@app.post("/api/runs/{run_id}/models")
+async def set_models(run_id: int, body: Models):
+    """Both fields are always sent; empty = the CLI default. Takes effect from each agent's next turn."""
+    need_run(run_id)
+    await set_run(run_id, planner_model=clean_model(body.planner_model), executor_model=clean_model(body.executor_model))
+    return {"ok": True}
+
+
 async def branch_turn(run_id, thread, text):
     try:
         prompt, resume, fork = f"Aditya: {text}", thread["planner_session"], False
@@ -489,10 +526,12 @@ async def branch_turn(run_id, thread, text):
         res = await agent_turn(run_id, thread["id"], "planner", prompt, resume=resume, fork=fork)
         if res["session_id"]:
             db.conn.execute("UPDATE threads SET planner_session=? WHERE id=?", (res["session_id"], thread["id"]))
-        if res["limited"]:
+        if res["model_error"]:
+            await post_model_error(run_id, thread["id"], "Planner", res)
+        elif res["limited"]:
             await post_limit(run_id, thread["id"], "Planner", res)
         else:
-            await post(run_id, thread["id"], "planner", res["text"], {"tools": res["tools"]})
+            await post(run_id, thread["id"], "planner", res["text"], {"tools": res["tools"], "model": res["model"]})
     finally:
         busy_threads.discard(thread["id"])
 

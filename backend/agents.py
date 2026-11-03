@@ -45,7 +45,19 @@ EXECUTOR_FLAGS = [
 ]
 
 STATUS_RE = re.compile(r"STATUS:\W*(CONTINUE|DONE|NEED_ADITYA)")
+# 2.1.317: unknown name -> 404 "There's an issue with the selected model (x)"; a model the plan doesn't include ->
+# 429 "You're out of usage credits. Switch to another model" with rate_limit errorCode credits_required.
+MODEL_ERR_RE = re.compile(r"issue with the selected model|switch to another model|unrecognized_model", re.I)
+# what --model accepts; strict because `claude` is a .cmd shim and cmd.exe re-parses its arguments
+MODEL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}")
 LIMIT_RE = re.compile(r"(usage|rate)[ _-]?limit|hit your (usage )?limit|limit (reached|exceeded)", re.I)
+
+
+def model_error(result, rate_info, text):
+    """True if the turn failed because of the chosen model (unknown, or not on the plan): don't retry it."""
+    if result is not None and not result.get("is_error"):
+        return False
+    return bool(MODEL_ERR_RE.search(text or "")) or (rate_info or {}).get("errorCode") == "credits_required"
 
 
 def usage_limit(result, rate_info, text):
@@ -86,11 +98,14 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
-async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None, env=None):
+async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None, env=None, model=None):
     """Run one agent turn. Returns {text, session_id, is_error, tools, limited}."""
     args = [claude_exe(), *COMMON, *(PLANNER_FLAGS if role == "planner" else EXECUTOR_FLAGS)]
     if resume:
         args += ["--resume", resume] + (["--fork-session"] if fork else [])
+    if model:
+        assert MODEL_NAME_RE.fullmatch(model), model
+        args += ["--model", model]
     # Pro login only, never API billing
     env = {**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}, **(env or {})}
     proc = await asyncio.create_subprocess_exec(
@@ -98,7 +113,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     if on_proc:
         on_proc(proc)
-    result, rate_info, tools, version = None, None, [], None
+    result, rate_info, tools, version, used_model = None, None, [], None, None
     stderr_task = asyncio.create_task(proc.stderr.read())
     try:
         proc.stdin.write(prompt.encode("utf-8"))
@@ -110,6 +125,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
             except ValueError:
                 continue
             if ev.get("type") == "assistant":
+                if ev["message"].get("model", "<synthetic>") != "<synthetic>" and not ev.get("parent_tool_use_id"):
+                    used_model = ev["message"]["model"]  # what actually answered (subagents excluded)
                 for block in ev["message"].get("content", []):
                     if block.get("type") == "text" and block.get("text") and on_text:
                         await on_text(block["text"])
@@ -130,11 +147,12 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     err = (await stderr_task).decode("utf-8", "replace").strip()
     if result is None:
         text = f"[{role} exited with code {proc.returncode} and no result]\n{err[-2000:]}"
-        return {"text": text, "session_id": None, "is_error": True, "tools": tools,
-                "limited": usage_limit(None, rate_info, text), "version": version}
-    text = result.get("result") or ""
-    return {"text": text, "session_id": result.get("session_id"), "is_error": bool(result.get("is_error")),
-            "tools": tools, "limited": usage_limit(result, rate_info, text), "version": version}
+    else:
+        text = result.get("result") or ""
+    bad_model = model_error(result, rate_info, text + err)
+    return {"text": text, "session_id": (result or {}).get("session_id"), "is_error": result is None or bool(result.get("is_error")),
+            "tools": tools, "limited": None if bad_model else usage_limit(result, rate_info, text),
+            "model_error": bad_model, "model": used_model, "version": version}
 
 
 SELFCHECK_PROMPT = """Startup self-check. Do not use any tools; answer from the CLAUDE.md contents already in your context.
@@ -190,6 +208,16 @@ if __name__ == "__main__":
     assert usage_limit({"is_error": True}, None, "Claude AI usage limit reached|1700000000") is not None
     assert usage_limit({"is_error": True}, None, "API Error: 500 overloaded") is None
     assert usage_limit(ok, None, "we should add rate limiting to the API") is None  # normal text, not an error
+    unknown = "There's an issue with the selected model (nope). It may not exist or you may not have access to it."
+    assert model_error({"is_error": True, "api_error_status": 404}, None, unknown)
+    credits = {"status": "rejected", "resetsAt": 1, "errorCode": "credits_required"}
+    assert model_error({"is_error": True, "api_error_status": 429}, credits, "You're out of usage credits.")
+    assert not model_error({"is_error": True}, {"status": "rejected", "resetsAt": 1}, "You've hit your limit")
+    assert not model_error({"is_error": False}, None, "we could switch to another model later")  # normal text
+    for ok_name in ("opus", "claude-sonnet-5-5", "claude-opus-5-5[1m]"):
+        assert MODEL_NAME_RE.fullmatch(ok_name)
+    for bad in ("", "-x", "--dangerously-skip-permissions", "opus & calc", "a b", "opus\n", "x" * 81):
+        assert not MODEL_NAME_RE.fullmatch(bad), bad
     m, first = "SGC-SELFCHECK-abc", "# Public API lookup"
     assert selfcheck_verdict(f"{m}\nUSER_CLAUDE_MD=NO\nSTATUS: NEED_ADITYA", m, first) is None
     assert "loading" in selfcheck_verdict(f"{m}\nUSER_CLAUDE_MD=YES\n{first}", m, first)

@@ -8,7 +8,7 @@ tmp = tempfile.mkdtemp()
 os.environ["SGC_DB"] = os.path.join(tmp, "test.db")
 from . import db, main  # noqa: E402  (must import after SGC_DB is set)
 
-script, prompts = [], []
+script, prompts, models = [], [], []
 
 
 async def fake_turn(role, prompt, cwd, **kw):
@@ -16,10 +16,11 @@ async def fake_turn(role, prompt, cwd, **kw):
     want, res = script.pop(0)
     assert role == want, (role, want)
     prompts.append(prompt)
+    models.append((role, kw.get("model")))
     if "side_effect" in res:
         res = {**res}
         res.pop("side_effect")(cwd, kw)
-    return {"session_id": None, "tools": [], "is_error": False, "limited": None, **res}
+    return {"session_id": None, "tools": [], "is_error": False, "limited": None, "model_error": False, "model": None, **res}
 
 
 main.run_turn = fake_turn
@@ -225,6 +226,35 @@ async def test_new_screenshots_attached_and_sent_to_planner():
     assert os.path.join(ws, ".sgc", "screenshots", "round-1-home-390.png") in prompts[1]
     assert "round-0-old" not in prompts[1] and "notes.txt" not in prompts[1]
     assert "screenshots/" not in main.git(ws, "show", "--name-only", "--format=", "HEAD")[0]  # never committed
+
+
+async def test_models_per_role_and_model_error_pauses():
+    r, t = new_run()
+    try:
+        await main.set_models(r, main.Models(planner_model="opus & calc", executor_model=None))
+        assert False, "accepted a model name cmd.exe would split"
+    except main.HTTPException as e:
+        assert e.status_code == 400
+    await main.set_models(r, main.Models(planner_model="opus", executor_model="claude-haiku-5-5"))
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    models.clear()
+    bad = {"text": "There's an issue with the selected model (opus).", "is_error": True, "model_error": True}
+    await drive_with(r, ("executor", {"text": "did it", "model": "claude-haiku-5-5"}), ("planner", bad))
+    assert models == [("executor", "claude-haiku-5-5"), ("planner", "opus")]
+    run = db.get_run(r)
+    assert run["status"] == "paused" and run["auto_resume_at"] is None and r not in main.auto_resumes  # no retry
+    last = db.all_("SELECT * FROM messages WHERE run_id=? ORDER BY id", r)[-1]
+    assert last["role"] == "system" and last["meta"] == {"model_error": True} and "rejected the Planner model (opus)" in last["content"]
+    assert db.one("SELECT * FROM messages WHERE run_id=? AND role='executor'", r)["meta"]["model"] == "claude-haiku-5-5"
+    await main.set_models(r, main.Models(planner_model="", executor_model="claude-haiku-5-5"))  # back to default
+    models.clear()
+    await drive_with(r, ("planner", {"text": "ok\nSTATUS: DONE", "model": "claude-opus-5-5"}))  # Resume retries the review
+    assert models == [("planner", None)] and "Executor report (round 1)" in prompts[0]
+    assert db.one("SELECT * FROM messages WHERE run_id=? AND role='planner' ORDER BY id DESC", r)["meta"]["model"] == "claude-opus-5-5"
+    # a rejected executor model: round not counted or committed, paused
+    await main.post(r, t, "planner", "more\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    await drive_with(r, ("executor", {**bad, "text": "You're out of usage credits. Switch to another model"}))
+    assert (db.get_run(r)["round"], db.get_run(r)["status"]) == (1, "paused") and "executor" != roles(r)[-1]
 
 
 async def run_all():
