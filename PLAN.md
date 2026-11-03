@@ -66,5 +66,19 @@
 - [x] Keyboard: / composer, Esc closes side thread, Alt+↑/↓ runs; Tab walk all visible with focus rings
 - [ ] Look it over in real Chrome (extension reported "No group"; headless used so far)
 
+## Capabilities (research, visual input, visual review)
+- [ ] Research: Planner gets WebSearch + WebFetch; planner.md says when to research and to cite URLs
+- [ ] Attachments: images + PDFs via attach button, Ctrl+V paste and drag-and-drop (main + side-thread composers)
+- [ ] Attachments stored in <workspace>/.sgc/attachments/, gitignored, auth-protected; thumbnails / PDF chips in the UI
+- [ ] Planner prompt lists attachment paths and Reads them; Planner can pass paths to the Executor
+- [ ] Visual review: Executor screenshots the running app (headless Playwright) into .sgc/screenshots/
+- [ ] Screenshots shown in the chat; Planner Reads them and reviews the UI, not just the code
+- [ ] Real-turn tests: web lookup, attached screenshot described, PDF read, UI screenshot reviewed
+
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
+- [ ] Run export: transcript + end-of-run summary in <workspace>/.sgc/
+- [ ] Project notes file read by every new run (memory across runs)
+- [ ] Render Mermaid diagrams/charts in chat; inline HTML previews
+- [ ] Read-only access to other project folders for the Planner
+- [ ] Phone push notification when the Planner needs me (ntfy)
