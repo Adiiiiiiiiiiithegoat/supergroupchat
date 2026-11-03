@@ -33,7 +33,8 @@ COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--permission-pro
 PLANNER_FLAGS = [
     "--append-system-prompt-file", PLANNER_PROMPT,
     "--disallowedTools", "Edit", "Write", "NotebookEdit",
-    "--allowedTools", "Read", "Glob", "Grep", *shell_rules("git diff", "git log", "git status", "git show"),
+    "--allowedTools", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
+    *shell_rules("git diff", "git log", "git status", "git show"),
 ]
 EXECUTOR_FLAGS = [
     "--append-system-prompt-file", EXECUTOR_PROMPT,
@@ -85,12 +86,13 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
-async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None):
+async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None, env=None):
     """Run one agent turn. Returns {text, session_id, is_error, tools, limited}."""
     args = [claude_exe(), *COMMON, *(PLANNER_FLAGS if role == "planner" else EXECUTOR_FLAGS)]
     if resume:
         args += ["--resume", resume] + (["--fork-session"] if fork else [])
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}  # Pro login only, never API billing
+    # Pro login only, never API billing
+    env = {**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}, **(env or {})}
     proc = await asyncio.create_subprocess_exec(
         *args, cwd=cwd, env=env, limit=64 * 1024 * 1024,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)

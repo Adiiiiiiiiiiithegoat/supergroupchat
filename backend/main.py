@@ -1,13 +1,15 @@
 import asyncio
 import os
+import re
 import subprocess
 import time
 import traceback
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -21,6 +23,11 @@ DEFAULT_WORKSPACE = os.getenv("DEFAULT_WORKSPACE", "")
 INDEX = os.path.join(ROOT, "frontend", "index.html")
 SKIP_STARTUP_CHECK = os.getenv("SKIP_STARTUP_CHECK") == "1"
 AUTO_RESUME_GRACE = 60  # seconds after a usage-limit reset before auto-resuming
+SCREENSHOT_TOOL = os.path.join(ROOT, "tools", "screenshot.py")
+ATT_MAX = 20 * 1024 * 1024
+ATT_FOLDERS = ("attachments", "screenshots")  # under <workspace>/.sgc/; the only folders files are served from
+# no slashes or leading dot, and only types the browser shows as images/PDF (never html/svg from our origin)
+SAFE_FILE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,150}\.(png|jpg|gif|webp|pdf)\Z")
 startup_warning = None
 
 
@@ -87,12 +94,54 @@ async def post(run_id, thread_id, role, content, meta=None):
     return msg
 
 
+def sniff(head):
+    """File type from its first bytes, never from the name."""
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    for magic, ext in ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpg"), (b"GIF87a", "gif"),
+                       (b"GIF89a", "gif"), (b"%PDF-", "pdf")):
+        if head.startswith(magic):
+            return ext
+    return None
+
+
+def sgc_dir(ws, folder):
+    d = os.path.join(ws, ".sgc", folder)
+    os.makedirs(d, exist_ok=True)
+    ignore = os.path.join(ws, ".sgc", ".gitignore")
+    if not os.path.exists(ignore):  # workspaces whose .gitignore predates .sgc/ still keep these out of auto-commits
+        with open(ignore, "w", encoding="utf-8") as f:
+            f.write("attachments/\nscreenshots/\n")
+    return d
+
+
+def att_path(ws, folder, file):
+    """Absolute path of an attachment/screenshot, or None if the name could point anywhere else."""
+    if folder not in ATT_FOLDERS or not SAFE_FILE.match(file):
+        return None
+    base = os.path.realpath(os.path.join(ws, ".sgc", folder))
+    path = os.path.realpath(os.path.join(base, file))
+    return path if os.path.dirname(path) == base and os.path.isfile(path) else None
+
+
+def att_meta(folder, file, name=""):
+    return {"folder": folder, "file": file, "name": name or file, "kind": "pdf" if file.endswith(".pdf") else "image"}
+
+
+def att_note(ws, atts, what):
+    if not atts:
+        return ""
+    lines = [f"- {os.path.join(ws, '.sgc', a['folder'], a['file'])}" + (f" ({a['name']})" if a["name"] != a["file"] else "")
+             for a in atts]
+    return f"\n\n{what} (open each with the Read tool):\n" + "\n".join(lines)
+
+
 def git(cwd, *args):
     p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return (p.stdout + p.stderr).strip(), p.returncode
 
 
-async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False):
+async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, env=None):
     """One claude turn with live streaming to the UI."""
     run = db.get_run(run_id)
 
@@ -111,7 +160,7 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False):
                     since=speaking[thread_id]["since"])
     try:
         return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork,
-                              on_text=on_text, on_tool=on_tool, on_proc=on_proc)
+                              on_text=on_text, on_tool=on_tool, on_proc=on_proc, env=env)
     finally:
         speaking.pop(thread_id, None)
         procs[run_id] = {p for p in procs.get(run_id, ()) if p.returncode is None}
@@ -125,14 +174,16 @@ def pending_for_planner(run_id, thread_id):
     return [m for m in msgs if m["role"] in ("aditya", "executor") or m["meta"].get("to_planner")]
 
 
-def planner_prompt(msgs):
+def planner_prompt(msgs, ws):
     parts = []
     for m in msgs:
+        atts = m["meta"].get("attachments")
         if m["role"] == "executor":
             parts.append(f"Executor report (round {m['meta'].get('round')}):\n{m['content']}\n\n"
-                         f"git diff --stat HEAD~1:\n{m['meta'].get('diffstat') or '(no changes)'}")
+                         f"git diff --stat HEAD~1:\n{m['meta'].get('diffstat') or '(no changes)'}"
+                         + att_note(ws, atts, "New screenshots from this round"))
         elif m["role"] == "aditya":
-            parts.append(f"Aditya: {m['content']}")
+            parts.append(f"Aditya: {m['content']}" + att_note(ws, atts, "Aditya attached"))
         elif m["meta"].get("to_planner"):
             parts.append(f"[System] {m['content']}")
     return "\n\n---\n\n".join(parts)
@@ -192,7 +243,7 @@ async def resume_loop(run_id):
 
 async def planner_step(run_id, thread, pending):
     run = db.get_run(run_id)
-    res = await agent_turn(run_id, thread["id"], "planner", planner_prompt(pending), resume=run["planner_session"])
+    res = await agent_turn(run_id, thread["id"], "planner", planner_prompt(pending, run["workspace"]), resume=run["planner_session"])
     if res["session_id"]:
         await set_run(run_id, planner_session=res["session_id"])
     if res["limited"]:  # same as an error: inputs stay pending for the retry
@@ -212,7 +263,11 @@ async def executor_step(run_id, thread, instruction):
     """Returns False if a usage limit cut it off: the round isn't counted or committed, and Resume reruns it."""
     run = db.get_run(run_id)
     n, ws = run["round"] + 1, run["workspace"]
-    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=run["executor_session"])
+    shots, started = sgc_dir(ws, "screenshots"), time.time()
+    instruction += (f"\n\n[Round {n}. Screenshot helper: python \"{SCREENSHOT_TOOL}\" <url-or-html-file> <name> "
+                    f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png]")
+    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=run["executor_session"],
+                           env={"SGC_ROUND": str(n)})
     if res["session_id"]:
         await set_run(run_id, executor_session=res["session_id"])
     if res["limited"]:
@@ -222,8 +277,11 @@ async def executor_step(run_id, thread, instruction):
     git(ws, "add", "-A")
     out, code = git(ws, "commit", "--allow-empty", "-m", f"sgc: round {n}")
     diffstat = git(ws, "diff", "--stat", "HEAD~1")[0] if code == 0 else f"commit failed: {out}"
+    new = sorted(f for f in os.listdir(shots) if att_path(ws, "screenshots", f)
+                 and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
-               {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"]})
+               {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"],
+                "attachments": [att_meta("screenshots", f) for f in new]})
     return True
 
 
@@ -291,9 +349,15 @@ class NewRun(BaseModel):
     workspace: str
 
 
+class Att(BaseModel):
+    file: str
+    name: str = ""
+
+
 class Msg(BaseModel):
-    text: str
+    text: str = ""
     thread_id: int | None = None
+    attachments: list[Att] = []
 
 
 class Branch(BaseModel):
@@ -336,7 +400,7 @@ def create_run(body: NewRun):
     gitignore = os.path.join(ws, ".gitignore")
     if not os.path.exists(gitignore):  # auto-commit uses add -A; keep caches and secrets out of history
         with open(gitignore, "w", encoding="utf-8") as f:
-            f.write("__pycache__/\n*.pyc\nnode_modules/\n.env\n.venv/\ndist/\nbuild/\n")
+            f.write("__pycache__/\n*.pyc\nnode_modules/\n.env\n.venv/\ndist/\nbuild/\n.sgc/attachments/\n.sgc/screenshots/\n")
     if git(ws, "rev-parse", "HEAD")[1] != 0:  # HEAD~1 diffs need a base commit
         git(ws, "add", "-A")
         out, code = git(ws, "commit", "--allow-empty", "-m", "sgc: initial")
@@ -357,11 +421,42 @@ def get_run(run_id: int):
             "speaking": {t["id"]: speaking[t["id"]] for t in threads if t["id"] in speaking}}
 
 
+@app.post("/api/runs/{run_id}/attachments")
+async def upload(run_id: int, request: Request, name: str = ""):
+    """Raw file body (not multipart), so the size cap applies while it streams in."""
+    ws = need_run(run_id)["workspace"]
+    if int(request.headers.get("content-length") or 0) > ATT_MAX:
+        raise HTTPException(413, "file is over 20MB")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > ATT_MAX:
+            raise HTTPException(413, "file is over 20MB")
+    ext = sniff(bytes(data[:12]))
+    if not ext:
+        raise HTTPException(415, "only PNG, JPG, WebP, GIF and PDF files can be attached")
+    file = f"{uuid.uuid4().hex}.{ext}"
+    with open(os.path.join(sgc_dir(ws, "attachments"), file), "wb") as f:
+        f.write(data)
+    return att_meta("attachments", file, os.path.basename(name.replace("\\", "/"))[:120])
+
+
+@app.get("/api/runs/{run_id}/files/{folder}/{file}")
+def serve_file(run_id: int, folder: str, file: str):
+    path = att_path(need_run(run_id)["workspace"], folder, file)
+    if not path:
+        raise HTTPException(404, "no such file")
+    return FileResponse(path, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"})
+
+
 @app.post("/api/runs/{run_id}/message")
 async def message(run_id: int, body: Msg):
-    need_run(run_id)
+    ws = need_run(run_id)["workspace"]
     text = body.text.strip()
-    if not text:
+    if any(not att_path(ws, "attachments", a.file) for a in body.attachments):
+        raise HTTPException(400, "unknown attachment")
+    atts = [att_meta("attachments", a.file, a.name[:120]) for a in body.attachments]
+    if not text and not atts:
         raise HTTPException(400, "empty message")
     thread = db.one("SELECT * FROM threads WHERE id=? AND run_id=?", body.thread_id, run_id) if body.thread_id \
         else db.main_thread(run_id)
@@ -369,14 +464,14 @@ async def message(run_id: int, body: Msg):
         raise HTTPException(400, "thread not open")
     if thread["kind"] == "main":
         await cancel_auto_resume(run_id)  # Aditya is taking over; don't resume behind his back
-        await post(run_id, thread["id"], "aditya", text)
+        await post(run_id, thread["id"], "aditya", text, {"attachments": atts} if atts else None)
         kick(run_id)  # a running driver picks it up as pending context
         return {"ok": True}
     if thread["id"] in busy_threads:
         raise HTTPException(409, "branch is still answering")
     busy_threads.add(thread["id"])
-    await post(run_id, thread["id"], "aditya", text)
-    asyncio.create_task(branch_turn(run_id, thread, text))
+    await post(run_id, thread["id"], "aditya", text, {"attachments": atts} if atts else None)
+    asyncio.create_task(branch_turn(run_id, thread, text + att_note(ws, atts, "Aditya attached")))
     return {"ok": True}
 
 

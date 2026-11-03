@@ -16,6 +16,9 @@ async def fake_turn(role, prompt, cwd, **kw):
     want, res = script.pop(0)
     assert role == want, (role, want)
     prompts.append(prompt)
+    if "side_effect" in res:
+        res = {**res}
+        res.pop("side_effect")(cwd, kw)
     return {"session_id": None, "tools": [], "is_error": False, "limited": None, **res}
 
 
@@ -80,7 +83,7 @@ async def test_executor_usage_limit_not_counted_or_committed():
     assert roles(r)[-1] == "system" and "usage limit" in db.all_("SELECT content FROM messages WHERE run_id=?", r)[-1]["content"]
     assert "executor" not in roles(r)
     await drive_with(r, ("executor", {"text": "did it"}), ("planner", {"text": "ok\nSTATUS: DONE"}))  # Resume
-    assert prompts[0] == "do it"  # same instruction rerun
+    assert prompts[0].split("\n\n[Round 1.")[0] == "do it"  # same instruction rerun
     assert db.get_run(r)["round"] == 1 and commits(r) == str(int(before) + 1)
 
 
@@ -200,6 +203,28 @@ async def test_archive_and_delete_run_keep_workspace():
     assert db.get_run(r) is None
     assert not db.all_("SELECT id FROM threads WHERE run_id=?", r) + db.all_("SELECT id FROM messages WHERE run_id=?", r)
     assert main.git(ws, "rev-list", "--count", "HEAD")[0] == "1"  # workspace and its history untouched
+
+
+async def test_new_screenshots_attached_and_sent_to_planner():
+    r, t = new_run()
+    ws = db.get_run(r)["workspace"]
+    old = os.path.join(ws, ".sgc", "screenshots", "round-0-old-390.png")
+    os.makedirs(os.path.dirname(old))
+    open(old, "wb").write(b"x")
+    os.utime(old, (0, 0))  # from an earlier round: not attached again
+
+    def shoot(cwd, kw):
+        assert kw["env"] == {"SGC_ROUND": "1"}
+        for f in ("round-1-home-1440.png", "round-1-home-390.png", "notes.txt"):
+            open(os.path.join(cwd, ".sgc", "screenshots", f), "wb").write(b"x")
+    await main.post(r, t, "planner", "build it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    await drive_with(r, ("executor", {"text": "built", "side_effect": shoot}), ("planner", {"text": "ok\nSTATUS: DONE"}))
+    assert "screenshot.py" in prompts[0] and "round-1-<name>-1440.png" in prompts[0]
+    ex = db.one("SELECT * FROM messages WHERE run_id=? AND role='executor'", r)
+    assert [a["file"] for a in ex["meta"]["attachments"]] == ["round-1-home-1440.png", "round-1-home-390.png"]
+    assert os.path.join(ws, ".sgc", "screenshots", "round-1-home-390.png") in prompts[1]
+    assert "round-0-old" not in prompts[1] and "notes.txt" not in prompts[1]
+    assert "screenshots/" not in main.git(ws, "show", "--name-only", "--format=", "HEAD")[0]  # never committed
 
 
 async def run_all():
