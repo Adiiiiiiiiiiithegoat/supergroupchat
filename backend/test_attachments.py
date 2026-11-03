@@ -82,7 +82,7 @@ def test_message_attachments():
     assert msg["meta"]["attachments"] == [{"folder": "attachments", "file": a["file"], "name": "shot.png", "kind": "image"}]
     prompt = main.planner_prompt([msg], ws)
     assert os.path.join(ws, ".sgc", "attachments", a["file"]) in prompt and "Read" in prompt
-    assert open(os.path.join(ws, ".sgc", ".gitignore")).read() == "attachments/\nscreenshots/\n"
+    assert open(os.path.join(ws, ".sgc", ".gitignore")).read() == "attachments/\nscreenshots/\nlogs/\n"
     assert ".sgc/attachments/" in open(os.path.join(ws, ".gitignore")).read()
     os.remove(os.path.join(ws, ".gitignore"))  # an older workspace: .sgc/.gitignore alone keeps uploads out
     st = main.git(ws, "status", "--porcelain", "-uall")[0]

@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import secrets
 import subprocess
 import time
 import traceback
@@ -13,7 +14,8 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import auth, db
+from . import auth, db, jobs, services
+from .services import sgc_dir
 from .agents import MODEL_NAME_RE, check_claude_md_exclusion, kill_tree, parse_status, run_turn, strip_status
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,6 +26,7 @@ INDEX = os.path.join(ROOT, "frontend", "index.html")
 SKIP_STARTUP_CHECK = os.getenv("SKIP_STARTUP_CHECK") == "1"
 AUTO_RESUME_GRACE = 60  # seconds after a usage-limit reset before auto-resuming
 SCREENSHOT_TOOL = os.path.join(ROOT, "tools", "screenshot.py")
+SVC_TOOL = os.path.join(ROOT, "tools", "svc.py")
 ATT_MAX = 20 * 1024 * 1024
 ATT_FOLDERS = ("attachments", "screenshots")  # under <workspace>/.sgc/; the only folders files are served from
 # no slashes or leading dot, and only types the browser shows as images/PDF (never html/svg from our origin)
@@ -54,6 +57,7 @@ async def startup_check():
 async def lifespan(app):
     reset_stale_runs()
     reschedule_auto_resumes()
+    await services.restart_all()
     if SKIP_STARTUP_CHECK:
         print("[sgc] CLAUDE.md self-check skipped (SKIP_STARTUP_CHECK=1)", flush=True)
     else:
@@ -82,6 +86,18 @@ async def broadcast(**event):
             sockets.discard(ws)
 
 
+services.notify = broadcast
+svc_tokens: dict[str, int] = {}  # per-run token for tools/svc.py, handed to the Executor in its env; new each start
+
+
+def run_token(run_id):
+    tok = next((t for t, r in svc_tokens.items() if r == run_id), None)
+    if not tok:
+        tok = secrets.token_urlsafe(24)
+        svc_tokens[tok] = run_id
+    return tok
+
+
 async def set_run(run_id, **fields):
     run = db.update_run(run_id, **fields)
     await broadcast(t="run", run=run)
@@ -105,16 +121,6 @@ def sniff(head):
     return None
 
 
-def sgc_dir(ws, folder):
-    d = os.path.join(ws, ".sgc", folder)
-    os.makedirs(d, exist_ok=True)
-    ignore = os.path.join(ws, ".sgc", ".gitignore")
-    if not os.path.exists(ignore):  # workspaces whose .gitignore predates .sgc/ still keep these out of auto-commits
-        with open(ignore, "w", encoding="utf-8") as f:
-            f.write("attachments/\nscreenshots/\n")
-    return d
-
-
 def att_path(ws, folder, file):
     """Absolute path of an attachment/screenshot, or None if the name could point anywhere else."""
     if folder not in ATT_FOLDERS or not SAFE_FILE.match(file):
@@ -136,6 +142,15 @@ def att_note(ws, atts, what):
     return f"\n\n{what} (open each with the Read tool):\n" + "\n".join(lines)
 
 
+def svc_note(run_id, ws):
+    rows = services.listing(run_id)
+    if not rows:
+        return ""
+    lines = [f"- {r['name']}: {r['status']}" + (f" (exit {r['exit_code']})" if r["exit_code"] is not None else "")
+             + f", `{r['command']}`, log {services.log_path(ws, r['name'])}" for r in rows]
+    return "\n\nServices (long-running processes; read a log with the Read tool when something fails):\n" + "\n".join(lines)
+
+
 def git(cwd, *args):
     p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return (p.stdout + p.stderr).strip(), p.returncode
@@ -154,6 +169,7 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
 
     def on_proc(p):
         procs.setdefault(run_id, set()).add(p)
+        jobs.assign(run_id, p.pid)  # so Stop also gets whatever the agent leaves running
 
     speaking[thread_id] = {"role": role, "since": time.time(), "tool": None}
     await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=True,
@@ -181,7 +197,7 @@ def planner_prompt(msgs, ws):
         if m["role"] == "executor":
             parts.append(f"Executor report (round {m['meta'].get('round')}):\n{m['content']}\n\n"
                          f"git diff --stat HEAD~1:\n{m['meta'].get('diffstat') or '(no changes)'}"
-                         + att_note(ws, atts, "New screenshots from this round"))
+                         + att_note(ws, atts, "New screenshots from this round") + svc_note(m["run_id"], ws))
         elif m["role"] == "aditya":
             parts.append(f"Aditya: {m['content']}" + att_note(ws, atts, "Aditya attached"))
         elif m["meta"].get("to_planner"):
@@ -275,12 +291,16 @@ async def executor_step(run_id, thread, instruction):
     run = db.get_run(run_id)
     n, ws = run["round"] + 1, run["workspace"]
     shots, started = sgc_dir(ws, "screenshots"), time.time()
+    sgc_dir(ws, "logs")
     instruction += (f"\n\n[Round {n}. Screenshot helper: python \"{SCREENSHOT_TOOL}\" <url-or-html-file> <name> "
-                    f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png. Run it exactly in that form as its own "
-                    f"command from the workspace (round number is already set): an env-var prefix, cd, && or ; gets "
-                    f"it blocked]")
+                    f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png. Services helper: python "
+                    f"\"{SVC_TOOL}\" start <name> -- <command> | stop <name> | restart <name> | status | logs <name> "
+                    f"[--tail N]; logs are in .sgc/logs/<name>.log. Run each helper exactly in that form as its own "
+                    f"command from the workspace (round and token are already set): an env-var prefix, cd, && or ; "
+                    f"gets it blocked]")
     res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=run["executor_session"],
-                           env={"SGC_ROUND": str(n)})
+                           env={"SGC_ROUND": str(n), "SGC_RUN_TOKEN": run_token(run_id),
+                                "SGC_SVC_URL": f"http://127.0.0.1:{PORT}/svc"})
     if res["session_id"]:
         await set_run(run_id, executor_session=res["session_id"])
     if res["model_error"]:
@@ -430,7 +450,7 @@ def create_run(body: NewRun):
     gitignore = os.path.join(ws, ".gitignore")
     if not os.path.exists(gitignore):  # auto-commit uses add -A; keep caches and secrets out of history
         with open(gitignore, "w", encoding="utf-8") as f:
-            f.write("__pycache__/\n*.pyc\nnode_modules/\n.env\n.venv/\ndist/\nbuild/\n.sgc/attachments/\n.sgc/screenshots/\n")
+            f.write("__pycache__/\n*.pyc\nnode_modules/\n.env\n.venv/\ndist/\nbuild/\n.sgc/attachments/\n.sgc/screenshots/\n.sgc/logs/\n")
     if git(ws, "rev-parse", "HEAD")[1] != 0:  # HEAD~1 diffs need a base commit
         git(ws, "add", "-A")
         out, code = git(ws, "commit", "--allow-empty", "-m", "sgc: initial")
@@ -448,7 +468,7 @@ def get_run(run_id: int):
     threads = db.all_("SELECT * FROM threads WHERE run_id=?", run_id)
     return {"run": run, "threads": threads,
             "messages": db.all_("SELECT * FROM messages WHERE run_id=? ORDER BY id", run_id),
-            "busy": run_id in drivers, "looping": bool(want_loop.get(run_id)),
+            "busy": run_id in drivers, "looping": bool(want_loop.get(run_id)), "services": services.listing(run_id),
             "speaking": {t["id"]: speaking[t["id"]] for t in threads if t["id"] in speaking}}
 
 
@@ -504,6 +524,80 @@ async def message(run_id: int, body: Msg):
     await post(run_id, thread["id"], "aditya", text, {"attachments": atts} if atts else None)
     asyncio.create_task(branch_turn(run_id, thread, text + att_note(ws, atts, "Aditya attached")))
     return {"ok": True}
+
+
+# ---------- services: the UI (login) and the Executor's helper (loopback + per-run token) ----------
+
+class SvcStart(BaseModel):
+    name: str
+    command: str
+
+
+async def svc_action(run_id, action, name, command=None):
+    ws = need_run(run_id)["workspace"]
+    try:
+        if action == "start":
+            return await services.start(run_id, ws, name, command)
+        if action == "stop":
+            return await services.stop(run_id, name)
+        if action == "restart":
+            return await services.restart(run_id, ws, name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    raise HTTPException(404, "unknown action")
+
+
+def svc_logs(run_id, name, tail):
+    if not services.get(run_id, name):
+        raise HTTPException(404, f"no service named {name}")
+    return {"name": name, "log": services.tail(need_run(run_id)["workspace"], name, max(1, min(tail, 5000)))}
+
+
+@app.get("/api/runs/{run_id}/services")
+def ui_services(run_id: int):
+    need_run(run_id)
+    return services.listing(run_id)
+
+
+@app.get("/api/runs/{run_id}/services/{name}/logs")
+def ui_svc_logs(run_id: int, name: str, tail: int = 200):
+    return svc_logs(run_id, name, tail)
+
+
+@app.post("/api/runs/{run_id}/services/{name}/{action}")
+async def ui_svc_action(run_id: int, name: str, action: str):
+    if action not in ("stop", "restart"):
+        raise HTTPException(404, "unknown action")
+    return await svc_action(run_id, action, name)
+
+
+def token_run(request: Request):
+    run_id = svc_tokens.get(request.headers.get("x-sgc-token", ""))
+    if run_id is None:
+        raise HTTPException(403, "bad or missing SGC_RUN_TOKEN")
+    return run_id
+
+
+@app.get("/svc/status")
+def helper_status(request: Request):
+    return services.listing(token_run(request))
+
+
+@app.get("/svc/logs/{name}")
+def helper_logs(name: str, request: Request, tail: int = 100):
+    return svc_logs(token_run(request), name, tail)
+
+
+@app.post("/svc/start")
+async def helper_start(body: SvcStart, request: Request):
+    return await svc_action(token_run(request), "start", body.name, body.command)
+
+
+@app.post("/svc/{action}/{name}")
+async def helper_action(action: str, name: str, request: Request):
+    if action not in ("stop", "restart"):
+        raise HTTPException(404, "unknown action")
+    return await svc_action(token_run(request), action, name)
 
 
 @app.post("/api/runs/{run_id}/models")
@@ -589,7 +683,9 @@ async def control(run_id: int, action: str):
         task = drivers.pop(run_id, None)
         if task:
             task.cancel()
-        await post(run_id, main["id"], "system", "Stopped by Aditya.")
+        await services.stop_all(run_id)
+        jobs.kill(run_id)  # anything else the agents left running, orphans included
+        await post(run_id, main["id"], "system", "Stopped by Aditya. Services and leftover processes were stopped too.")
         await set_run(run_id, status="stopped")
     elif action in ("archive", "unarchive"):
         await set_run(run_id, archived=int(action == "archive"))
@@ -599,6 +695,8 @@ async def control(run_id: int, action: str):
         if run["status"] == "running" or run_id in drivers or busy_threads & set(threads):
             raise HTTPException(409, "an agent is still working on this run; stop it first")
         await cancel_auto_resume(run_id)
+        await services.stop_all(run_id, forget=True)
+        jobs.kill(run_id)
         db.conn.execute("DELETE FROM messages WHERE run_id=?", (run_id,))
         db.conn.execute("DELETE FROM threads WHERE run_id=?", (run_id,))
         db.conn.execute("DELETE FROM runs WHERE id=?", (run_id,))

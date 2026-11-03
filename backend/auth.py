@@ -99,10 +99,13 @@ def client_ip(conn):
     return conn.headers.get("cf-connecting-ip") or (conn.client.host if conn.client else "?")
 
 
-def is_local(conn):
+def loopback(conn):
     # Cloudflare always adds CF-Connecting-IP, so loopback without it didn't come through the tunnel
-    return ALLOW_LOCAL and conn.client is not None and conn.client.host in ("127.0.0.1", "::1") \
-        and "cf-connecting-ip" not in conn.headers
+    return conn.client is not None and conn.client.host in ("127.0.0.1", "::1") and "cf-connecting-ip" not in conn.headers
+
+
+def is_local(conn):
+    return ALLOW_LOCAL and loopback(conn)
 
 
 class Guard:
@@ -116,6 +119,10 @@ class Guard:
             return await self.app(scope, receive, send)
         conn = HTTPConnection(scope)
         ws = scope["type"] == "websocket"
+        if conn.url.path.startswith("/svc/"):  # the Executor's helper: no cookie, a per-run token checked by the route
+            if loopback(conn):
+                return await self.app(scope, receive, send)
+            return await JSONResponse({"detail": "local only"}, 403)(scope, receive, send)
         if (ws or scope["method"] not in ("GET", "HEAD")) and conn.headers.get("origin") not in ORIGINS:
             status, detail = 403, "bad origin"
         elif conn.url.path == "/login" or is_local(conn) or session_ok(conn.cookies.get(COOKIE)):

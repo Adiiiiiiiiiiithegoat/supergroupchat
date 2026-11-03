@@ -215,7 +215,7 @@ async def test_new_screenshots_attached_and_sent_to_planner():
     os.utime(old, (0, 0))  # from an earlier round: not attached again
 
     def shoot(cwd, kw):
-        assert kw["env"] == {"SGC_ROUND": "1"}
+        assert kw["env"] == {"SGC_ROUND": "1", "SGC_RUN_TOKEN": main.run_token(r), "SGC_SVC_URL": f"http://127.0.0.1:{main.PORT}/svc"}
         for f in ("round-1-home-1440.png", "round-1-home-390.png", "notes.txt"):
             open(os.path.join(cwd, ".sgc", "screenshots", f), "wb").write(b"x")
     await main.post(r, t, "planner", "build it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
