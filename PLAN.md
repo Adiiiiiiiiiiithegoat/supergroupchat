@@ -89,6 +89,13 @@
 - [x] Real-turn test: an enabled stdio server loads for the Executor only and its tool works
 - [x] Restart run.bat so the live server runs the new code
 
+## Headless start
+- [x] start-hidden.pyw: server + tunnel with no windows, logs in data/logs (rotated past 5 MB), no second copies
+- [x] Wait for both, open the site; message box naming what failed and its log
+- [x] stop.bat (server tree incl. agents/services + tunnel), message box confirms
+- [x] Desktop shortcuts "Supergroupchat" / "Stop Supergroupchat" with icons replace Supergroupchat.bat
+- [x] Tested: start, second start, stop, bad token + missing backend failure box, log rotation
+
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
 - [ ] Run export: transcript + end-of-run summary in <workspace>/.sgc/

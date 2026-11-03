@@ -35,6 +35,14 @@ Re-running it replaces them and logs out every session. Run it in a normal termi
 "supergroupchat" is remotely managed: its ingress (groupchat.solutionhaven.net → http://localhost:8787, else 404)
 lives in Cloudflare, not in a local config file.
 
+**Headless (everyday):** the desktop shortcuts run `pythonw start-hidden.pyw` (start) and `start-hidden.pyw stop`;
+`stop.bat` does the same stop. Start skips whichever of server/tunnel is already up (found by port: 8787 and the
+tunnel's metrics port 20241), waits for both, then opens https://groupchat.solutionhaven.net; if either fails it shows
+a message box naming it and its log. Output goes to `data/logs/server.log` / `tunnel.log` (rotated to `.1` past 5 MB).
+Stop kills the server's process tree (agent turns and services go with it; services that were running come back on the
+next start, as with any restart). `run.bat` / `start-all.bat` stay for debugging with visible windows. There's no
+`.pyw` file association on this machine, so the shortcuts name `pythonw.exe` explicitly; icons are in `tools/`.
+
 Always-on instead (from an admin terminal; not installed by default):
 
     cloudflared service install <TUNNEL_TOKEN>

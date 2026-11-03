@@ -7,3 +7,4 @@ data/*.db-*
 data/agent-settings.json
 data/mcp-*.json
 data/auth.log
+data/logs/
