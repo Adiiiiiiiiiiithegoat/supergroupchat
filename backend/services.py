@@ -62,7 +62,7 @@ def tail(ws, name, n=200):
     with open(path, "rb") as f:
         f.seek(max(0, os.path.getsize(path) - 256 * 1024))  # ponytail: last 256KB is plenty for any sane tail
         lines = f.read().decode("utf-8", "replace").splitlines()
-    return "\n".join(lines[-n:])
+    return "\n".join(lines[-n:]).strip("\n")
 
 
 async def _pump(run_id, name, proc, ws):

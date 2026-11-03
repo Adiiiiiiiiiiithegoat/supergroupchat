@@ -100,6 +100,30 @@ Self-check for the status/tool parsing: `python -m backend.agents`
   Both are treated as a model error: a highlighted system message with the CLI's text, the loop pauses, nothing is
   retried and no auto-resume is scheduled. A rejected Executor turn isn't counted or committed.
 
+## Services (Terminals)
+
+- Long-running processes per run (dev servers, watchers, databases). The Executor manages them with
+  `python tools/svc.py start <name> -- <command> | stop <name> | restart <name> | status | logs <name> [--tail N]`;
+  the full path is in every Executor instruction's footer. For `&&` or pipes, quote the command as one argument.
+- The backend runs `cmd /c <command>` with the workspace as cwd, in its own process group (a Ctrl+C in the server
+  console doesn't end them). Output goes through a pipe to `<workspace>/.sgc/logs/<name>.log` (moved to `.log.1`
+  past 5MB) and live to the UI. Services persist across rounds; the ones running when the server stops are started
+  again (same command) when it starts.
+- **Job Objects:** each run has a Windows Job Object with kill-on-close (`backend/jobs.py`). Agent turns and services
+  are put in it, so everything they start belongs to it too. Run **Stop** stops the services and terminates the
+  job, which also kills processes the Executor left behind whose parent already exited (`taskkill /T` can't reach
+  those). If the backend dies, Windows kills the job's processes, so nothing is orphaned; startup restarts the
+  services. **Delete** run does the same and forgets its services. Single services stop with `taskkill /T /F`.
+- **Helper API** `/svc/*`: only loopback requests without `CF-Connecting-IP` (so never via the tunnel), and only
+  with the run's token (`X-SGC-Token`). The backend makes a random token per run each start and passes it to
+  Executor turns as `SGC_RUN_TOKEN` with `SGC_SVC_URL`; a token only reaches its own run's services. The UI routes
+  (`/api/runs/<id>/services...`) need a login like everything else.
+- **UI:** the terminal button in the header (with a running count) opens Terminals: each service with its status,
+  Start/Restart and Stop, and a live tail of the selected log. Side panel on desktop, bottom sheet on phones.
+- The Planner gets a services list (status, command, log path) with each Executor report and can Read the logs.
+- `.sgc/logs/` is in the default `.gitignore` and `.sgc/.gitignore` (older `.sgc/.gitignore` files get it appended).
+- Tests: `python -m backend.test_services`, `python -m backend.jobs`.
+
 ## Planner subagents
 
 The Planner's tool list includes the subagent tool (`Task` in the init event, called as `Agent`). Tested with a real

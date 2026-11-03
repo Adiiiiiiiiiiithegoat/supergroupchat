@@ -74,11 +74,14 @@
 - [x] Visual review: Executor screenshots the running app (headless Playwright) into .sgc/screenshots/
 - [x] Screenshots shown in the chat; Planner Reads them and reviews the UI, not just the code
 - [x] Model control: pick the model for Planner and Executor separately (per run, changeable any time, applies from the next turn); model shown on each message
-- [ ] Terminals: backend-managed long-running processes (dev servers, watchers) that persist across rounds; Executor starts/stops them via a helper; logs in .sgc/logs/ and a Terminals panel in the UI
-- [ ] Executor may use background commands and subagents within a turn; all its processes cleaned up on Stop
+- [x] Terminals: backend-managed long-running processes (dev servers, watchers) that persist across rounds; Executor starts/stops them via a helper; logs in .sgc/logs/ and a Terminals panel in the UI
+- [x] Executor may use background commands and subagents within a turn; all its processes cleaned up on Stop
 - [x] Real-turn tests: web lookup, attached screenshot described, PDF read, UI screenshot reviewed
 - [x] Screenshot helper must run as a plain command (env prefix / cd && got it denied in a real loop)
 - [x] Planner subagents tested: no Write/Edit, shell writes denied; left allowed
+- [x] Real-turn tests: model switch mid-run (haiku -> sonnet, same session), rejected model pauses
+- [x] Real-turn tests: service from round 1 still serving in round 2; Stop kills it; restarts with the server
+- [x] Restart run.bat so the live server runs the new code
 
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
