@@ -83,6 +83,12 @@
 - [x] Real-turn tests: service from round 1 still serving in round 2; Stop kills it; restarts with the server
 - [x] Restart run.bat so the live server runs the new code
 
+## MCP servers
+- [x] Agent turns load no MCP servers (--strict-mcp-config with an empty --mcp-config); verified with real turns
+- [x] Per-run option: tick servers for the Executor in the model menu (from ~/.claude.json and .mcp.json)
+- [x] Real-turn test: an enabled stdio server loads for the Executor only and its tool works
+- [ ] Restart run.bat so the live server runs the new code
+
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
 - [ ] Run export: transcript + end-of-run summary in <workspace>/.sgc/

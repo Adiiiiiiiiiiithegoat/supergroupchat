@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import re
 import secrets
@@ -16,7 +17,8 @@ from pydantic import BaseModel
 
 from . import auth, db, jobs, services
 from .services import sgc_dir
-from .agents import MODEL_NAME_RE, check_claude_md_exclusion, kill_tree, parse_status, run_turn, strip_status
+from .agents import (MODEL_NAME_RE, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, run_turn,
+                     strip_status)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.getenv("PORT", "8787"))
@@ -176,7 +178,8 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
                     since=speaking[thread_id]["since"])
     try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
         return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, model=run[f"{role}_model"],
-                              on_text=on_text, on_tool=on_tool, on_proc=on_proc, env=env)
+                              mcp=json.loads(run["mcp_servers"] or "[]"), on_text=on_text, on_tool=on_tool,
+                              on_proc=on_proc, env=env)
     finally:
         speaking.pop(thread_id, None)
         procs[run_id] = {p for p in procs.get(run_id, ()) if p.returncode is None}
@@ -385,6 +388,10 @@ class NewRun(BaseModel):
     workspace: str
     planner_model: str | None = None
     executor_model: str | None = None
+
+
+class Mcp(BaseModel):
+    servers: list[str]
 
 
 class Models(BaseModel):
@@ -598,6 +605,23 @@ async def helper_action(action: str, name: str, request: Request):
     if action not in ("stop", "restart"):
         raise HTTPException(404, "unknown action")
     return await svc_action(token_run(request), action, name)
+
+
+@app.get("/api/runs/{run_id}/mcp")
+def get_mcp(run_id: int):
+    """Names only: definitions can hold tokens."""
+    run = need_run(run_id)
+    return {"available": sorted(mcp_available(run["workspace"])), "enabled": json.loads(run["mcp_servers"] or "[]")}
+
+
+@app.post("/api/runs/{run_id}/mcp")
+async def set_mcp(run_id: int, body: Mcp):
+    """The Executor loads these from its next turn; none by default."""
+    run = need_run(run_id)
+    if unknown := set(body.servers) - set(mcp_available(run["workspace"])):
+        raise HTTPException(400, f"no MCP server named {', '.join(sorted(unknown))[:200]}")
+    await set_run(run_id, mcp_servers=json.dumps(sorted(set(body.servers))) if body.servers else None)
+    return {"ok": True}
 
 
 @app.post("/api/runs/{run_id}/models")

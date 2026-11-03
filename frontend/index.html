@@ -154,6 +154,9 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #modelBtn { font-size: 12.5px; color: var(--muted); padding: 0 10px; white-space: nowrap; }
 .mpicks { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 .mpicks .mpick { padding: 4px 0; }
+.mcp label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; }
+.mcp label:hover { background: var(--panel); }
+.mcp input { width: 16px; height: 16px; accent-color: var(--accent-strong); }
 .pill.CONTINUE { background: rgb(120 140 93 / .16); color: var(--ok); }
 .pill.DONE { background: rgb(120 140 93 / .22); color: var(--ok); }
 .pill.NEED_ADITYA { background: var(--accent); color: var(--on-pill); }
@@ -470,6 +473,10 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   <div class="mpick" id="mpPlanner" data-label="Planner"></div>
   <div class="mpick" id="mpExecutor" data-label="Executor"></div>
   <p class="hint">Applies from each agent's next turn. Side threads use the Planner model.</p>
+  <hr>
+  <div class="mlabel">MCP servers for the Executor</div>
+  <div class="mcp" id="mcpList"></div>
+  <p class="hint">None load by default. Enabled ones load from the Executor's next turn; the Planner never gets any.</p>
 </div>
 <div id="runMenu" class="menu" popover>
   <button id="mArchive"></button>
@@ -1020,8 +1027,25 @@ function getPick(box) {
   const sel = box.querySelector('select');
   return sel.value === 'custom' ? box.querySelector('input').value.trim() : sel.value;
 }
-$('modelMenu').addEventListener('beforetoggle', e => {
-  if (e.newState === 'open' && run) { setPick($('mpPlanner'), run.planner_model); setPick($('mpExecutor'), run.executor_model); }
+$('modelMenu').addEventListener('beforetoggle', async e => {
+  if (e.newState !== 'open' || !run) return;
+  setPick($('mpPlanner'), run.planner_model); setPick($('mpExecutor'), run.executor_model);
+  const d = await api(`/api/runs/${run.id}/mcp`), list = $('mcpList');
+  list.replaceChildren();
+  if (!d.available.length) list.append(el('p', 'hint', 'No MCP servers configured (claude mcp add, or a .mcp.json in the workspace).'));
+  for (const name of d.available) {
+    const lbl = el('label'), box = el('input');
+    box.type = 'checkbox'; box.value = name; box.checked = d.enabled.includes(name);
+    lbl.append(box, el('span', '', name));
+    list.append(lbl);
+  }
+});
+$('mcpList').addEventListener('change', async e => {
+  const on = [...$('mcpList').querySelectorAll('input:checked')].map(b => b.value);
+  try {
+    await api(`/api/runs/${run.id}/mcp`, {servers: on});
+    toast(`${e.target.value} ${e.target.checked ? 'enabled' : 'disabled'} for the Executor, from its next turn.`);
+  } catch { e.target.checked = !e.target.checked; }
 });
 for (const box of [$('mpPlanner'), $('mpExecutor')]) box.addEventListener('pick', async () => {
   try {

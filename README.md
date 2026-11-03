@@ -132,6 +132,21 @@ for them found nothing) and its shell write (`echo ... > file`) was denied by `-
 was unchanged on disk. So subagents stay allowed. If a CLI update changes that, add `Agent Task` to the Planner's
 `--disallowedTools` in `backend/agents.py`.
 
+## MCP servers
+
+Agent turns load no MCP servers: every turn passes `--strict-mcp-config --mcp-config data/mcp-none.json` (an empty
+`mcpServers`), so user-level servers (a broken Neon, say), plugin servers, the workspace's `.mcp.json` and the
+claude.ai connectors are all skipped. Checked with real turns on 2.1.317: the init event's `mcp_servers` is `[]` for
+both agents.
+
+To give a run's Executor some servers, tick them under **MCP servers for the Executor** in the model menu (or
+`POST /api/runs/{id}/mcp {"servers": [...]}`). The list offers servers from `~/.claude.json` (user scope and this
+workspace's local scope) and the workspace's `.mcp.json`. Each turn writes the chosen definitions to a temporary
+`data/mcp-*.json` file (deleted after the turn, because definitions can hold tokens) and allows their tools with
+`mcp__<server>`. The Planner never gets any, since server tools can write. claude.ai connectors and plugin servers
+can't be enabled this way. Tested with a real turn: a stdio server enabled for the Executor showed as `connected` and
+its tool returned its value.
+
 ## Differences from the spec (checked against Claude Code 2.1.316, re-checked on 2.1.317)
 
 All spec flags exist. Changes:

@@ -19,6 +19,37 @@ AGENT_SETTINGS = os.path.join(ROOT, "data", "agent-settings.json")
 with open(AGENT_SETTINGS, "w", encoding="utf-8") as f:
     json.dump({"claudeMdExcludes": [USER_CLAUDE_MD.replace("\\", "/")]}, f)
 
+# No MCP servers unless a run enables some: --strict-mcp-config ignores user, project, plugin and claude.ai servers
+# (2.1.317, tested: init mcp_servers == []), so a broken one (Neon) can't slow or clutter agent turns.
+NO_MCP = os.path.join(ROOT, "data", "mcp-none.json")
+with open(NO_MCP, "w", encoding="utf-8") as f:
+    json.dump({"mcpServers": {}}, f)
+
+
+def mcp_available(ws):
+    """Servers a run can enable: name -> definition, from ~/.claude.json (user scope, then this workspace's local
+    scope) and <ws>/.mcp.json. Later sources win, like Claude Code's local > project > user."""
+    same = lambda p: os.path.normcase(os.path.normpath(p)) == os.path.normcase(os.path.normpath(ws))
+    user, local, project = {}, {}, {}
+    try:
+        with open(os.path.expanduser("~/.claude.json"), encoding="utf-8") as f:
+            j = json.load(f)
+        user = j.get("mcpServers") or {}
+        local = next((v.get("mcpServers") or {} for k, v in (j.get("projects") or {}).items() if same(k)), {})
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(os.path.join(ws, ".mcp.json"), encoding="utf-8") as f:
+            project = json.load(f).get("mcpServers") or {}
+    except (OSError, ValueError):
+        pass
+    return {**user, **project, **local}
+
+
+def mcp_rule(name):
+    """allowedTools rule for every tool of a server (tool names are mcp__<name>__<tool>, name normalised)."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", name)
+
 
 def shell_rules(*cmds):
     # On Windows the agents often pick the PowerShell tool over Bash, so allow both.
@@ -29,7 +60,7 @@ def shell_rules(*cmds):
 # multi-line --append-system-prompt at the first newline. Prompt text goes via stdin for the same reason.
 # --permission-prompts none: anything outside the allowlist is denied instead of hanging a headless turn.
 COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none",
-          "--settings", AGENT_SETTINGS]
+          "--settings", AGENT_SETTINGS, "--strict-mcp-config"]
 PLANNER_FLAGS = [
     "--append-system-prompt-file", PLANNER_PROMPT,
     "--disallowedTools", "Edit", "Write", "NotebookEdit",
@@ -98,9 +129,20 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
-async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None, env=None, model=None):
-    """Run one agent turn. Returns {text, session_id, is_error, tools, limited}."""
-    args = [claude_exe(), *COMMON, *(PLANNER_FLAGS if role == "planner" else EXECUTOR_FLAGS)]
+async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None, env=None, model=None,
+                   mcp=None):
+    """Run one agent turn. Returns {text, session_id, is_error, tools, limited}.
+    mcp: names of MCP servers to load (Executor only; the Planner stays read-only and gets none)."""
+    exe = claude_exe()
+    servers = {n: d for n, d in mcp_available(cwd).items() if n in (mcp or ())} if role == "executor" else {}
+    mcp_cfg = NO_MCP
+    if servers:  # a per-turn file: definitions can hold tokens, so it's deleted after the turn
+        fd, mcp_cfg = tempfile.mkstemp(prefix="mcp-", suffix=".json", dir=os.path.dirname(NO_MCP))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": servers}, f)
+    # mcp rules extend the role's --allowedTools list (its last flag); --mcp-config takes exactly one file here
+    args = [exe, *COMMON, *(PLANNER_FLAGS if role == "planner" else EXECUTOR_FLAGS),
+            *map(mcp_rule, servers), "--mcp-config", mcp_cfg]
     if resume:
         args += ["--resume", resume] + (["--fork-session"] if fork else [])
     if model:
@@ -108,12 +150,17 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
         args += ["--model", model]
     # Pro login only, never API billing
     env = {**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}, **(env or {})}
-    proc = await asyncio.create_subprocess_exec(
-        *args, cwd=cwd, env=env, limit=64 * 1024 * 1024,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *args, cwd=cwd, env=env, limit=64 * 1024 * 1024,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    except BaseException:
+        if mcp_cfg != NO_MCP:
+            os.remove(mcp_cfg)
+        raise
     if on_proc:
         on_proc(proc)
-    result, rate_info, tools, version, used_model = None, None, [], None, None
+    result, rate_info, tools, version, used_model, mcp_status = None, None, [], None, None, []
     stderr_task = asyncio.create_task(proc.stderr.read())
     try:
         proc.stdin.write(prompt.encode("utf-8"))
@@ -136,6 +183,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
                             await on_tool(tools[-1])
             elif ev.get("type") == "system" and ev.get("subtype") == "init":
                 version = ev.get("claude_code_version")
+                mcp_status = ev.get("mcp_servers") or []
             elif ev.get("type") == "rate_limit_event":
                 rate_info = ev.get("rate_limit_info")
             elif ev.get("type") == "result":
@@ -144,6 +192,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     finally:
         if proc.returncode is None:
             kill_tree(proc.pid)
+        if mcp_cfg != NO_MCP:
+            os.remove(mcp_cfg)
     err = (await stderr_task).decode("utf-8", "replace").strip()
     if result is None:
         text = f"[{role} exited with code {proc.returncode} and no result]\n{err[-2000:]}"
@@ -152,7 +202,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     bad_model = model_error(result, rate_info, text + err)
     return {"text": text, "session_id": (result or {}).get("session_id"), "is_error": result is None or bool(result.get("is_error")),
             "tools": tools, "limited": None if bad_model else usage_limit(result, rate_info, text),
-            "model_error": bad_model, "model": used_model, "version": version}
+            "model_error": bad_model, "model": used_model, "version": version,
+            "mcp_servers": mcp_status}
 
 
 SELFCHECK_PROMPT = """Startup self-check. Do not use any tools; answer from the CLAUDE.md contents already in your context.
@@ -218,6 +269,7 @@ if __name__ == "__main__":
         assert MODEL_NAME_RE.fullmatch(ok_name)
     for bad in ("", "-x", "--dangerously-skip-permissions", "opus & calc", "a b", "opus\n", "x" * 81):
         assert not MODEL_NAME_RE.fullmatch(bad), bad
+    assert mcp_rule("claude.ai Gmail") == "mcp__claude_ai_Gmail" and mcp_rule("Neon") == "mcp__Neon"
     m, first = "SGC-SELFCHECK-abc", "# Public API lookup"
     assert selfcheck_verdict(f"{m}\nUSER_CLAUDE_MD=NO\nSTATUS: NEED_ADITYA", m, first) is None
     assert "loading" in selfcheck_verdict(f"{m}\nUSER_CLAUDE_MD=YES\n{first}", m, first)

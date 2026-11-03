@@ -1,5 +1,6 @@
 """Loop-driver checks against a scripted fake `claude`. Run: python -m backend.test_loop"""
 import asyncio
+import json
 import os
 import tempfile
 import time
@@ -8,7 +9,7 @@ tmp = tempfile.mkdtemp()
 os.environ["SGC_DB"] = os.path.join(tmp, "test.db")
 from . import db, main  # noqa: E402  (must import after SGC_DB is set)
 
-script, prompts, models = [], [], []
+script, prompts, models, mcps = [], [], [], []
 
 
 async def fake_turn(role, prompt, cwd, **kw):
@@ -17,6 +18,7 @@ async def fake_turn(role, prompt, cwd, **kw):
     assert role == want, (role, want)
     prompts.append(prompt)
     models.append((role, kw.get("model")))
+    mcps.append((role, kw.get("mcp")))
     if "side_effect" in res:
         res = {**res}
         res.pop("side_effect")(cwd, kw)
@@ -255,6 +257,30 @@ async def test_models_per_role_and_model_error_pauses():
     await main.post(r, t, "planner", "more\nSTATUS: CONTINUE", {"status": "CONTINUE"})
     await drive_with(r, ("executor", {**bad, "text": "You're out of usage credits. Switch to another model"}))
     assert (db.get_run(r)["round"], db.get_run(r)["status"]) == (1, "paused") and "executor" != roles(r)[-1]
+
+
+
+async def test_mcp_none_by_default_and_per_run_servers():
+    r, t = new_run()
+    ws = db.get_run(r)["workspace"]
+    with open(os.path.join(ws, ".mcp.json"), "w", encoding="utf-8") as f:
+        json.dump({"mcpServers": {"demo": {"command": "python", "args": ["demo.py"]}}}, f)
+    assert "demo" in main.get_mcp(r)["available"] and main.get_mcp(r)["enabled"] == []
+    try:
+        await main.set_mcp(r, main.Mcp(servers=["nope"]))
+        assert False, "enabled a server that isn't configured"
+    except main.HTTPException as e:
+        assert e.status_code == 400
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    mcps.clear()
+    await drive_with(r, ("executor", {"text": "did it"}), ("planner", {"text": "ask\nSTATUS: NEED_ADITYA"}))
+    assert mcps == [("executor", []), ("planner", [])]
+    await main.set_mcp(r, main.Mcp(servers=["demo"]))
+    assert main.get_mcp(r)["enabled"] == ["demo"]
+    await main.post(r, t, "planner", "again\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    mcps.clear()
+    await drive_with(r, ("executor", {"text": "did it"}), ("planner", {"text": "ok\nSTATUS: DONE"}))
+    assert mcps == [("executor", ["demo"]), ("planner", ["demo"])]  # run_turn itself keeps the Planner MCP-free
 
 
 async def run_all():
