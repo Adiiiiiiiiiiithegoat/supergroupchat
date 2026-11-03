@@ -265,7 +265,9 @@ async def executor_step(run_id, thread, instruction):
     n, ws = run["round"] + 1, run["workspace"]
     shots, started = sgc_dir(ws, "screenshots"), time.time()
     instruction += (f"\n\n[Round {n}. Screenshot helper: python \"{SCREENSHOT_TOOL}\" <url-or-html-file> <name> "
-                    f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png]")
+                    f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png. Run it exactly in that form as its own "
+                    f"command from the workspace (round number is already set): an env-var prefix, cd, && or ; gets "
+                    f"it blocked]")
     res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=run["executor_session"],
                            env={"SGC_ROUND": str(n)})
     if res["session_id"]:

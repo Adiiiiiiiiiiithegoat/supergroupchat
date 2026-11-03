@@ -2,8 +2,9 @@
 
     python tools/screenshot.py <url-or-html-file> <name>
 
-Run from the workspace. Saves .sgc/screenshots/round-<N>-<name>-1440.png and -390.png (N from SGC_ROUND, which the
-backend sets for each Executor round) and prints the paths, plus any page errors the browser reported.
+Run from the workspace, as a plain single command: the backend already sets SGC_ROUND for each Executor round, and
+an env-var prefix, `cd ... &&` or `;` chain would not match the Executor's allowlist and gets blocked.
+Saves .sgc/screenshots/round-<N>-<name>-1440.png and -390.png and prints the paths, plus any page errors.
 """
 import os
 import re

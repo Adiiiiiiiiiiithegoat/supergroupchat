@@ -67,13 +67,17 @@
 - [ ] Look it over in real Chrome (extension reported "No group"; headless used so far)
 
 ## Capabilities (research, visual input, visual review)
-- [ ] Research: Planner gets WebSearch + WebFetch; planner.md says when to research and to cite URLs
-- [ ] Attachments: images + PDFs via attach button, Ctrl+V paste and drag-and-drop (main + side-thread composers)
-- [ ] Attachments stored in <workspace>/.sgc/attachments/, gitignored, auth-protected; thumbnails / PDF chips in the UI
-- [ ] Planner prompt lists attachment paths and Reads them; Planner can pass paths to the Executor
-- [ ] Visual review: Executor screenshots the running app (headless Playwright) into .sgc/screenshots/
-- [ ] Screenshots shown in the chat; Planner Reads them and reviews the UI, not just the code
-- [ ] Real-turn tests: web lookup, attached screenshot described, PDF read, UI screenshot reviewed
+- [x] Research: Planner gets WebSearch + WebFetch; planner.md says when to research and to cite URLs
+- [x] Attachments: images + PDFs via attach button, Ctrl+V paste and drag-and-drop (main + side-thread composers)
+- [x] Attachments stored in <workspace>/.sgc/attachments/, gitignored, auth-protected; thumbnails / PDF chips in the UI
+- [x] Planner prompt lists attachment paths and Reads them; Planner can pass paths to the Executor
+- [x] Visual review: Executor screenshots the running app (headless Playwright) into .sgc/screenshots/
+- [x] Screenshots shown in the chat; Planner Reads them and reviews the UI, not just the code
+- [ ] Model control: pick the model for Planner and Executor separately (per run, changeable any time, applies from the next turn); model shown on each message
+- [ ] Terminals: backend-managed long-running processes (dev servers, watchers) that persist across rounds; Executor starts/stops them via a helper; logs in .sgc/logs/ and a Terminals panel in the UI
+- [ ] Executor may use background commands and subagents within a turn; all its processes cleaned up on Stop
+- [x] Real-turn tests: web lookup, attached screenshot described, PDF read, UI screenshot reviewed
+- [x] Screenshot helper must run as a plain command (env prefix / cd && got it denied in a real loop)
 
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
