@@ -233,9 +233,33 @@ body.sb-collapsed #sidebar { margin-left: -272px; }
 .composer textarea:focus-visible { outline: none; }
 .composer button { width: 40px; height: 40px; padding: 0; border-radius: 12px; }
 .hint { max-width: 780px; margin: 6px auto 0; font-size: 12px; color: var(--muted); padding: 0 4px; }
+.composer form { flex-wrap: wrap; }
+.composer .attach { color: var(--muted); margin-left: -6px; }
+.pending { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 2px; }
+.prev { position: relative; height: 64px; min-width: 64px; max-width: 220px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); display: flex; align-items: center; }
+.prev img { height: 100%; max-width: 160px; object-fit: cover; border-radius: 9px; display: block; }
+.prev .pdfname { font-size: 12.5px; padding: 0 30px 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer .prev .rm { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; min-height: 0; border-radius: 50%; background: var(--text); color: var(--bg); border: 2px solid var(--raised); }
+.prev .rm svg { width: 12px; height: 12px; }
+.dropping::after { content: 'Drop images or PDFs to attach'; position: absolute; inset: 8px; z-index: 35; display: grid; place-items: center; pointer-events: none;
+  border: 2px dashed var(--accent-strong); border-radius: 16px; background: rgb(250 249 245 / .95); color: var(--text); font-weight: 600; font-size: 16px; }
+:root[data-theme="dark"] .dropping::after { background: rgb(38 38 36 / .95); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dropping::after { background: rgb(38 38 36 / .95); } }
+/* attachments on messages */
+.atts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.mine .atts { justify-content: flex-end; max-width: min(85%, 620px); }
+.thumb { padding: 0; width: 132px; height: 96px; border-radius: 10px; overflow: hidden; background: var(--panel); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+a.pdf { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--text); border: 1px solid var(--border); max-width: 260px; }
+a.pdf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lightbox { width: auto; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; }
+#lightbox img { display: block; max-width: min(1440px, calc(100vw - 34px)); }
+#lightbox .lb-bar { position: sticky; top: 0; display: flex; gap: 8px; align-items: center; padding: 8px 8px 8px 14px; background: var(--raised); border-bottom: 1px solid var(--border); font-size: 13px; }
+#lightbox .lb-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#lightbox a { color: var(--link); }
 
 /* ---- branch panel ---- */
-#panel { width: 420px; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: none; flex-direction: column; min-height: 0; }
+#panel { width: 420px; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: none; flex-direction: column; min-height: 0; position: relative; }
 body.panel-open #panel { display: flex; }
 .p-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); min-height: 60px; }
 .p-head strong { font-family: var(--serif); font-size: 17px; }
@@ -283,6 +307,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   .ask, .chip { min-height: 28px; }
   #panel { position: fixed; inset: 0; width: auto; z-index: 40; }
   .hint { display: none; }
+  .composer .prev .rm { width: 28px; height: 28px; }
 }
 </style>
 </head>
@@ -295,6 +320,8 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
   <symbol id="i-side" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
 </svg>
 
@@ -345,6 +372,9 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
     </div>
     <div class="composer" id="composer">
       <form id="mainForm">
+        <div class="pending" hidden></div>
+        <input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" hidden>
+        <button type="button" class="ghost attach" aria-label="Attach images or PDFs" title="Attach images or PDFs (or paste / drop them)"><svg><use href="#i-clip"/></svg></button>
         <textarea id="input" rows="1" aria-label="Message the Planner"></textarea>
         <button class="primary" aria-label="Send"><svg><use href="#i-send"/></svg></button>
       </form>
@@ -368,6 +398,9 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
     </div>
     <div class="composer" id="bComposer">
       <form id="bForm">
+        <div class="pending" hidden></div>
+        <input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" hidden>
+        <button type="button" class="ghost attach" aria-label="Attach images or PDFs" title="Attach images or PDFs (or paste / drop them)"><svg><use href="#i-clip"/></svg></button>
         <textarea id="binput" rows="1" placeholder="Ask about this message" aria-label="Ask about this message"></textarea>
         <button class="primary" aria-label="Send"><svg><use href="#i-send"/></svg></button>
       </form>
@@ -409,6 +442,11 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
     <p id="cBody"></p>
     <div class="dlg-btns"><button value="cancel">Cancel</button><button class="danger-fill" value="ok" id="cOk"></button></div>
   </form>
+</dialog>
+<dialog id="lightbox" aria-label="Image">
+  <div class="lb-bar"><span id="lbName"></span><a id="lbOpen" target="_blank" rel="noopener">Open in new tab</a>
+    <form method="dialog"><button class="ghost icon" aria-label="Close"><svg><use href="#i-x"/></svg></button></form></div>
+  <img id="lbImg" alt="">
 </dialog>
 <div id="toast" role="status" hidden></div>
 
@@ -462,6 +500,16 @@ async function api(path, body) {
     const err = new Error(data.detail || r.statusText);
     err.name = 'ApiError';  // already shown to you; aborts the caller without an uncaught-error report
     throw err;
+  }
+  return data;
+}
+async function upload(file) {
+  const r = await fetch(`/api/runs/${run.id}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, {method: 'POST', body: file});
+  if (r.status === 401) { location.href = '/login'; throw new Error('login required'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    toast(`${file.name}: ${data.detail || r.statusText}`);
+    throw Object.assign(new Error(data.detail || r.statusText), {name: 'ApiError'});
   }
   return data;
 }
@@ -589,6 +637,27 @@ function askBtn(id) {
   b.dataset.ask = id;
   return b;
 }
+function attsEl(m) {
+  const box = el('div', 'atts');
+  for (const a of m.meta.attachments || []) {
+    const url = `/api/runs/${m.run_id}/files/${a.folder}/${a.file}`;
+    if (a.kind === 'pdf') {
+      const l = el('a', 'chip pdf');
+      l.href = url; l.target = '_blank'; l.rel = 'noopener'; l.title = a.name;
+      l.innerHTML = '<svg><use href="#i-file"/></svg>';
+      l.append(el('span', '', a.name));
+      box.append(l);
+    } else {
+      const b = el('button', 'thumb'), img = el('img');
+      b.type = 'button'; b.dataset.full = url; b.dataset.name = a.name; b.title = a.name;
+      b.setAttribute('aria-label', `Enlarge ${a.name}`);
+      img.src = url; img.alt = a.name; img.loading = 'lazy';
+      b.append(img);
+      box.append(b);
+    }
+  }
+  return box;
+}
 function card(role) {
   const c = el('article', `card ${role}`);
   const body = el('div', 'cbody');
@@ -608,7 +677,9 @@ function renderMsg(m, inBranch) {
     const row = el('div', 'row');
     if (!inBranch) row.append(askBtn(m.id));
     row.append(el('span', 'bubble-meta', (note ? 'Note from side thread · ' : '') + clock(m.created_at)));
-    e.append(row, el('div', 'bubble', note ? m.content.slice(24) : m.content));
+    e.append(row);
+    if (m.content) e.append(el('div', 'bubble', note ? m.content.slice(24) : m.content));
+    if (m.meta.attachments?.length) e.append(attsEl(m));
     if (!inBranch) e.append(chipsEl(m.id));
   } else {
     e = card(m.role);
@@ -617,6 +688,7 @@ function renderMsg(m, inBranch) {
     if (m.meta.status) head.append(el('span', `pill ${m.meta.status}`, PILL[m.meta.status] || m.meta.status));
     if (!inBranch) head.append(askBtn(m.id));
     e.querySelector('.md').innerHTML = md(strip(m.content));
+    if (m.meta.attachments?.length) e.querySelector('.md').after(attsEl(m));
     const extras = e.querySelector('.extras');
     if (m.meta.tools?.length) extras.append(toolsEl(m.meta.tools));
     if (m.meta.diffstat) extras.append(diffEl(m.meta.diffstat));
@@ -772,7 +844,7 @@ function renderComposer() {
   $('input').placeholder = fresh ? 'Describe what you want to build…' : 'Message the Planner';
   $('hint').textContent = speaking[run.main_thread] || run.status === 'running'
     ? 'The Planner reads your message after the current step · Enter to send'
-    : 'Enter to send · Shift+Enter for a new line';
+    : 'Enter to send · Shift+Enter for a new line · paste or drop images and PDFs';
 }
 function emptyEl(title, text, button) {
   const e = el('div', 'empty');
@@ -929,7 +1001,56 @@ syncSbToggle();
 
 // ---------- composer ----------
 function autogrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 220) + 'px'; }
-function wireComposer(ta, form, send) {
+const ACCEPT = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'], MAX_MB = 20;
+// attachments: attach button, paste into the textarea, or drop anywhere over `root` (the column the composer is in)
+function wireComposer(ta, form, root, send) {
+  const pending = [], box = form.querySelector('.pending'), picker = form.querySelector('input[type=file]');
+  function show() {
+    box.replaceChildren(...pending.map(p => {
+      const item = el('div', 'prev'), x = el('button', 'rm');
+      if (p.file.type === 'application/pdf') item.append(el('span', 'pdfname', p.file.name));
+      else { const img = el('img'); img.src = p.url; img.alt = p.file.name; item.append(img); }
+      item.title = p.file.name;
+      x.type = 'button'; x.innerHTML = '<svg><use href="#i-x"/></svg>';
+      x.setAttribute('aria-label', `Remove ${p.file.name}`);
+      x.onclick = () => { URL.revokeObjectURL(p.url); pending.splice(pending.indexOf(p), 1); show(); ta.focus(); };
+      item.append(x);
+      return item;
+    }));
+    box.hidden = !pending.length;
+  }
+  function add(files) {
+    for (const f of files) {
+      if (!ACCEPT.includes(f.type)) toast(`${f.name || 'That file'}: only PNG, JPG, WebP, GIF and PDF can be attached.`);
+      else if (f.size > MAX_MB * 1048576) toast(`${f.name}: over ${MAX_MB}MB.`);
+      else pending.push({file: f, url: URL.createObjectURL(f)});
+    }
+    show();
+  }
+  form.querySelector('.attach').onclick = () => picker.click();
+  picker.onchange = () => { add(picker.files); picker.value = ''; ta.focus(); };
+  ta.addEventListener('paste', e => {
+    const files = [...e.clipboardData.files];
+    if (files.length) { e.preventDefault(); add(files); }
+  });
+  let dragTimer;  // dragover repeats while a drag is over root; when it stops, the drag left
+  const usable = () => !form.closest('[hidden]') && root.getClientRects().length > 0;
+  root.addEventListener('dragover', e => {
+    if (!e.dataTransfer.types.includes('Files') || !usable()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    root.classList.add('dropping');
+    clearTimeout(dragTimer);
+    dragTimer = setTimeout(() => root.classList.remove('dropping'), 200);
+  });
+  root.addEventListener('drop', e => {
+    if (!e.dataTransfer.files.length || !usable()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    root.classList.remove('dropping');
+    add(e.dataTransfer.files);
+    ta.focus();
+  });
   ta.addEventListener('input', () => autogrow(ta));
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
@@ -937,19 +1058,41 @@ function wireComposer(ta, form, send) {
   form.onsubmit = async e => {
     e.preventDefault();
     const text = ta.value.trim();
-    if (!text || ta.disabled) return;
+    if ((!text && !pending.length) || ta.disabled) return;
     ta.disabled = true;
-    try { await send(text); ta.value = ''; autogrow(ta); } finally { ta.disabled = false; ta.focus(); renderBranchState(); }
+    try {
+      const atts = [];
+      for (const p of pending) atts.push(await upload(p.file));
+      await send(text, atts);
+      ta.value = ''; autogrow(ta);
+      for (const p of pending.splice(0)) URL.revokeObjectURL(p.url);
+      show();
+    } finally { ta.disabled = false; ta.focus(); renderBranchState(); }
   };
 }
-wireComposer($('input'), $('mainForm'), async text => { stick = true; await api(`/api/runs/${run.id}/message`, {text}); });
-wireComposer($('binput'), $('bForm'), async text => {
+// a file dropped outside a composer's column would make the browser navigate away to it
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => e.preventDefault());
+wireComposer($('input'), $('mainForm'), $('main'), async (text, attachments) => {
+  stick = true;
+  await api(`/api/runs/${run.id}/message`, {text, attachments});
+});
+wireComposer($('binput'), $('bForm'), $('panel'), async (text, attachments) => {
   if (!branch.thread) {
     branch.thread = await api(`/api/runs/${run.id}/branches`, {message_id: branch.parent.id});
     upsertThread(branch.thread);
   }
-  await api(`/api/runs/${run.id}/message`, {text, thread_id: branch.thread.id});
+  await api(`/api/runs/${run.id}/message`, {text, attachments, thread_id: branch.thread.id});
 });
+// image thumbnails open full size
+document.addEventListener('click', e => {
+  const t = e.target.closest('.thumb[data-full]');
+  if (!t) return;
+  $('lbImg').src = t.dataset.full; $('lbImg').alt = t.dataset.name;
+  $('lbName').textContent = t.dataset.name; $('lbOpen').href = t.dataset.full;
+  $('lightbox').showModal();
+});
+$('lightbox').addEventListener('click', e => { if (e.target === $('lightbox')) $('lightbox').close(); });
 
 // ---------- branches ----------
 function openPanel(thread, parent) {
