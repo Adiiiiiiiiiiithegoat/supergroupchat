@@ -99,6 +99,8 @@
 ## Polish
 - [x] Login code field labelled as the dynamic Python auth code
 - [x] Token-level response streaming (--include-partial-messages, live_delta events, one render per frame)
+- [x] Planner only plans until Start building (prompt rule + per-turn planning note from the backend)
+- [x] Arcade chime when it's my turn (reply outside a running loop, branch reply, or loop stops)
 
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)

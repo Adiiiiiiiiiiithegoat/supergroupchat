@@ -68,7 +68,19 @@ async def test_planner_error_while_chatting_doesnt_retry():
     assert [m["role"] for m in main.pending_for_planner(r, t)] == ["aditya"]
 
 
-LIMITED = {"text": "You've hit your limit", "is_error": True, "limited": {"resets_at": None}}  # reset time unknown
+async def test_planning_note_only_before_start():
+    r, t = new_run()
+    await main.post(r, t, "aditya", "let's plan")
+    await drive_with(r, ("planner", {"text": "questions\nSTATUS: NEED_ADITYA"}), loop=False)
+    assert prompts[0].startswith("[Planning phase")
+    await main.control(r, "start")
+    script[:] = [("planner", {"text": "first step\nSTATUS: NEED_ADITYA"})]
+    prompts.clear()
+    await main.drivers[r]
+    assert "Planning phase" not in prompts[0] and "Aditya pressed Start" in prompts[0]
+
+
+LIMITED = {"text":"You've hit your limit", "is_error": True, "limited": {"resets_at": None}}  # reset time unknown
 
 
 def commits(run_id):

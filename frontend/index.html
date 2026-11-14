@@ -1397,8 +1397,39 @@ $('svcList').addEventListener('click', async e => {
   } finally { act.disabled = false; }
 });
 
+// ---------- attention chime ----------
+// an arcade "coin" blip synthesized with Web Audio, so there's no sound file. Browsers only allow audio after a
+// click or key press on the page, so the context is created on the first one.
+let actx, lastChime = 0, lastInput = 0;
+for (const e of ['pointerdown', 'keydown'])
+  addEventListener(e, () => { lastInput = Date.now(); actx ??= new AudioContext(); actx.resume(); });
+function chime() {
+  // skip right after a click/key (pressing Stop is not news), and ring once for a reply plus the status change after it
+  if (!actx || Date.now() - lastInput < 2000 || Date.now() - lastChime < 1500) return;
+  lastChime = Date.now();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'square';
+  o.frequency.setValueAtTime(988, t);          // B5
+  o.frequency.setValueAtTime(1319, t + 0.08);  // then E6
+  g.gain.setValueAtTime(0.08, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+  o.connect(g).connect(actx.destination);
+  o.start(t); o.stop(t + 0.45);
+}
+// ring when it's Aditya's turn: an agent replied while no loop is running (or in a branch), or a loop stopped
+function chimeFor(ev) {
+  if (ev.t === 'run') {
+    const old = runs.find(r => r.id === ev.run.id)?.status;
+    if (old === 'running' && ev.run.status !== 'running') chime();
+  } else if (ev.t === 'msg' && ['planner', 'executor'].includes(ev.msg.role)) {
+    const r = runs.find(x => x.id === ev.msg.run_id);
+    if (r?.status !== 'running' || threads.some(t => t.id === ev.msg.thread_id && t.kind === 'branch')) chime();
+  }
+}
+
 // ---------- live events ----------
 function onEvent(ev) {
+  chimeFor(ev);
   if (ev.t === 'warning') return showWarning(ev.text);
   if (ev.t === 'svc' || ev.t === 'svc_log') return run?.id === ev.run_id && onSvcEvent(ev);
   if (ev.t === 'run_deleted') {

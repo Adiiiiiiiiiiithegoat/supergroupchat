@@ -196,6 +196,11 @@ def pending_for_planner(run_id, thread_id):
     return [m for m in msgs if m["role"] in ("aditya", "executor") or m["meta"].get("to_planner")]
 
 
+PLANNING_NOTE = ("[Planning phase: Aditya hasn't pressed Start building. Only discuss and refine the plan with him. "
+                 "Don't write instructions for the Executor yet; you'll be asked for the first one when he presses Start.]"
+                 "\n\n")
+
+
 def planner_prompt(msgs, ws):
     parts = []
     for m in msgs:
@@ -273,7 +278,10 @@ async def resume_loop(run_id):
 
 async def planner_step(run_id, thread, pending):
     run = db.get_run(run_id)
-    res = await agent_turn(run_id, thread["id"], "planner", planner_prompt(pending, run["workspace"]), resume=run["planner_session"])
+    prompt = planner_prompt(pending, run["workspace"])
+    if run["status"] == "discussing":  # the system prompt alone didn't stop early instructions
+        prompt = PLANNING_NOTE + prompt
+    res = await agent_turn(run_id, thread["id"], "planner", prompt, resume=run["planner_session"])
     if res["session_id"]:
         await set_run(run_id, planner_session=res["session_id"])
     if res["model_error"]:  # inputs stay pending, so Resume with another model retries them
