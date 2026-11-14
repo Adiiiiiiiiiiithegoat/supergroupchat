@@ -479,6 +479,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   <p class="hint">None load by default. Enabled ones load from the Executor's next turn; the Planner never gets any.</p>
 </div>
 <div id="runMenu" class="menu" popover>
+  <button id="mRename">Rename run…</button>
   <button id="mArchive"></button>
   <hr>
   <button id="mStop" class="danger">Stop now…</button>
@@ -829,6 +830,7 @@ new ResizeObserver(() => { if (stick) $('timeline').scrollTop = $('timeline').sc
 $('jump').onclick = () => { stick = true; follow($('timeline')); };
 
 // ---------- rendering ----------
+const runName = r => r.name || folder(r.workspace);
 function sortedRuns() {
   return [...runs].sort((a, b) => (b.last_activity || b.created_at).localeCompare(a.last_activity || a.created_at));
 }
@@ -838,13 +840,13 @@ function renderRuns() {
   for (const r of sortedRuns()) {
     const b = el('button', 'run-item' + (run && r.id === run.id ? ' active' : ''));
     b.title = r.workspace;
-    b.append(el('span', `dot s-${r.status}`), el('span', 'rname', folder(r.workspace)),
+    b.append(el('span', `dot s-${r.status}`), el('span', 'rname', runName(r)),
              el('span', 'rsub', `${STATUS[r.status]} · ${ago(r.last_activity || r.created_at)}`));
     b.onclick = () => { closeDrawer(); if (r.id !== run?.id) loadRun(r.id); };
     const more = el('button', 'run-more ghost icon');
     more.innerHTML = '<svg><use href="#i-more"/></svg>';
     more.setAttribute('popovertarget', 'runMenu');
-    more.setAttribute('aria-label', `Actions for ${folder(r.workspace)}`);
+    more.setAttribute('aria-label', `Actions for ${runName(r)}`);
     more.dataset.run = r.id;
     const row = el('div', 'run-row');
     row.append(b, more);
@@ -859,7 +861,7 @@ function renderHeader() {
   for (const id of ['projBox', 'primary', 'moreBtn', 'statusPill', 'modelBtn', 'termBtn']) $(id).hidden = !show;
   if (!show) return;
   const s = run.status;
-  $('projName').textContent = folder(run.workspace);
+  $('projName').textContent = runName(run);
   $('projName').title = run.workspace;
   const phase = s === 'discussing' ? 0 : ['running', 'paused'].includes(s) ? 1 : 2;
   const labels = ['Discuss', s === 'paused' ? 'Building · paused' : 'Building', s === 'stopped' ? 'Stopped' : 'Done'];
@@ -904,7 +906,7 @@ let shownTitle;
 function renderTitle() {
   const needs = !!needsYou(), working = !!run && threads.some(t => speaking[t.id]);
   const title = !run ? 'supergroupchat'
-    : `${needs ? '● Needs you · ' : working ? 'Working · ' : ''}${folder(run.workspace)} · supergroupchat`;
+    : `${needs ? '● Needs you · ' : working ? 'Working · ' : ''}${runName(run)} · supergroupchat`;
   if (title === shownTitle) return;
   shownTitle = title;
   document.title = title;
@@ -1086,8 +1088,15 @@ $('runMenu').addEventListener('beforetoggle', e => {
 $('mStop').onclick = async () => {
   const r = menuRun || run;
   $('runMenu').hidePopover();
-  if (await confirmBox(`Stop “${folder(r.workspace)}” now?`, 'The agent that is working gets killed mid-step, and the run’s services and any processes the agents left running are stopped. Anything changed so far stays in the workspace. You can Resume afterwards.', 'Stop now'))
+  if (await confirmBox(`Stop “${runName(r)}” now?`, 'The agent that is working gets killed mid-step, and the run’s services and any processes the agents left running are stopped. Anything changed so far stays in the workspace. You can Resume afterwards.', 'Stop now'))
     api(`/api/runs/${r.id}/stop`, {});
+};
+$('mRename').onclick = () => {
+  const r = menuRun || run;
+  $('runMenu').hidePopover();
+  // ponytail: native prompt; blank resets to the folder name
+  const name = prompt('Rename run (leave blank for the folder name)', runName(r));
+  if (name !== null) api(`/api/runs/${r.id}/rename`, {name});
 };
 $('mArchive').onclick = () => {
   const r = menuRun || run;
@@ -1097,7 +1106,7 @@ $('mArchive').onclick = () => {
 $('mDelete').onclick = async () => {
   const r = menuRun || run;
   $('runMenu').hidePopover();
-  if (!await confirmBox(`Delete “${folder(r.workspace)}”?`, `This removes the run and its chat from supergroupchat. The folder ${r.workspace} and its git history are not touched.`, 'Delete run')) return;
+  if (!await confirmBox(`Delete “${runName(r)}”?`, `This removes the run and its chat from supergroupchat. The folder ${r.workspace} and its git history are not touched.`, 'Delete run')) return;
   await api(`/api/runs/${r.id}/delete`, {});
   runs = runs.filter(x => x.id !== r.id);
   if (run?.id === r.id) { store.set('run', ''); await pickRun(); } else renderRuns();

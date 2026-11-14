@@ -405,6 +405,10 @@ class Mcp(BaseModel):
     servers: list[str]
 
 
+class Rename(BaseModel):
+    name: str
+
+
 class Models(BaseModel):
     planner_model: str | None = None
     executor_model: str | None = None
@@ -632,6 +636,13 @@ async def set_mcp(run_id: int, body: Mcp):
     if unknown := set(body.servers) - set(mcp_available(run["workspace"])):
         raise HTTPException(400, f"no MCP server named {', '.join(sorted(unknown))[:200]}")
     await set_run(run_id, mcp_servers=json.dumps(sorted(set(body.servers))) if body.servers else None)
+    return {"ok": True}
+
+
+@app.post("/api/runs/{run_id}/rename")  # before the catch-all /{action} route
+async def rename(run_id: int, body: Rename):
+    need_run(run_id)
+    await set_run(run_id, name=body.name.strip()[:100] or None)  # blank = back to the folder name
     return {"ok": True}
 
 

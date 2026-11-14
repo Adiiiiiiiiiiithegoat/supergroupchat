@@ -101,6 +101,7 @@
 - [x] Token-level response streaming (--include-partial-messages, live_delta events, one render per frame)
 - [x] Planner only plans until Start building (prompt rule + per-turn planning note from the backend)
 - [x] Arcade chime when it's my turn (reply outside a running loop, branch reply, or loop stops)
+- [x] Rename runs (run menu → Rename run…; blank resets to the folder name)
 
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
