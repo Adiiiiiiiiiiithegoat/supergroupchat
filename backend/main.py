@@ -165,6 +165,9 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
     async def on_text(text):
         await broadcast(t="live", run_id=run_id, thread_id=thread_id, role=role, text=text)
 
+    async def on_delta(text):
+        await broadcast(t="live_delta", run_id=run_id, thread_id=thread_id, role=role, text=text)
+
     async def on_tool(summary):
         speaking[thread_id]["tool"] = summary
         await broadcast(t="live_tool", run_id=run_id, thread_id=thread_id, role=role, tool=summary)
@@ -178,7 +181,7 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
                     since=speaking[thread_id]["since"])
     try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
         return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, model=run[f"{role}_model"],
-                              mcp=json.loads(run["mcp_servers"] or "[]"), on_text=on_text, on_tool=on_tool,
+                              mcp=json.loads(run["mcp_servers"] or "[]"), on_text=on_text, on_delta=on_delta, on_tool=on_tool,
                               on_proc=on_proc, env=env)
     finally:
         speaking.pop(thread_id, None)

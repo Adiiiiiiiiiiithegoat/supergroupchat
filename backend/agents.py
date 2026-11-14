@@ -59,7 +59,7 @@ def shell_rules(*cmds):
 # --append-system-prompt-file isn't in `claude --help` but works (2.1.316); the .cmd shim would cut a
 # multi-line --append-system-prompt at the first newline. Prompt text goes via stdin for the same reason.
 # --permission-prompts none: anything outside the allowlist is denied instead of hanging a headless turn.
-COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none",
+COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "none",
           "--settings", AGENT_SETTINGS, "--strict-mcp-config"]
 PLANNER_FLAGS = [
     "--append-system-prompt-file", PLANNER_PROMPT,
@@ -129,8 +129,8 @@ def kill_tree(pid):
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
 
 
-async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_tool=None, on_proc=None, env=None, model=None,
-                   mcp=None):
+async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_delta=None, on_tool=None, on_proc=None,
+                   env=None, model=None, mcp=None):
     """Run one agent turn. Returns {text, session_id, is_error, tools, limited}.
     mcp: names of MCP servers to load (Executor only; the Planner stays read-only and gets none)."""
     exe = claude_exe()
@@ -171,7 +171,11 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if ev.get("type") == "assistant":
+            if ev.get("type") == "stream_event":  # token chunks; the full block still arrives as "assistant"
+                d = ev["event"].get("delta") or {}
+                if d.get("type") == "text_delta" and on_delta and not ev.get("parent_tool_use_id"):
+                    await on_delta(d["text"])
+            elif ev.get("type") == "assistant":
                 if ev["message"].get("model", "<synthetic>") != "<synthetic>" and not ev.get("parent_tool_use_id"):
                     used_model = ev["message"]["model"]  # what actually answered (subagents excluded)
                 for block in ev["message"].get("content", []):

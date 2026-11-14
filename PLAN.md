@@ -96,6 +96,10 @@
 - [x] Desktop shortcuts "Supergroupchat" / "Stop Supergroupchat" with icons replace Supergroupchat.bat
 - [x] Tested: start, second start, stop, bad token + missing backend failure box, log rotation
 
+## Polish
+- [x] Login code field labelled as the dynamic Python auth code
+- [x] Token-level response streaming (--include-partial-messages, live_delta events, one render per frame)
+
 ## Later
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
 - [ ] Run export: transcript + end-of-run summary in <workspace>/.sgc/

@@ -796,7 +796,7 @@ function liveCard(tid) {
     const dots = el('span', 'typing-dots');
     dots.innerHTML = '<i></i><i></i><i></i>';
     c.querySelector('.chead').append(dots);
-    l = live[tid] = {el: c, text: '', tools: []};
+    l = live[tid] = {el: c, text: '', partial: '', tools: []};
     if (speaking[tid]?.tool) {  // reloaded mid-turn: the server only remembers the latest tool
       l.tools.push(speaking[tid].tool);
       c.querySelector('.extras').replaceChildren(toolsEl(l.tools));
@@ -807,6 +807,15 @@ function liveCard(tid) {
   return l;
 }
 function dropLive(tid) { live[tid]?.el.remove(); delete live[tid]; }
+// re-rendering markdown per token is wasteful; coalesce to one render per frame
+function renderLive(l, t) {
+  if (l.queued) return;
+  l.queued = requestAnimationFrame(() => {
+    l.queued = 0;
+    l.el.querySelector('.md').innerHTML = md(strip(l.text + (l.text && l.partial ? '\n\n' : '') + l.partial));
+    follow(t);
+  });
+}
 
 // ---------- scrolling ----------
 const nearBottom = t => t.scrollHeight - t.scrollTop - t.clientHeight < 80;
@@ -1424,14 +1433,16 @@ function onEvent(ev) {
       if (l) follow(timelineFor(tid));
     } else { delete speaking[tid]; dropLive(tid); }
     renderHeader(); renderWorking(); renderWaiting(); renderComposer(); renderBranchState();
-  } else if (ev.t === 'live' || ev.t === 'live_tool') {
+  } else if (ev.t === 'live' || ev.t === 'live_delta' || ev.t === 'live_tool') {
     if (!speaking[tid]) speaking[tid] = {role: ev.role, since: Date.now() / 1000, tool: null};
     const l = liveCard(tid);
     if (ev.t === 'live_tool') { speaking[tid].tool = ev.tool; renderWorking(); }
     if (!l) return;
-    if (ev.t === 'live') {
+    if (ev.t === 'live_delta') return l.partial += ev.text, renderLive(l, timelineFor(tid));
+    if (ev.t === 'live') {  // the finished block replaces its streamed chunks
       l.text += (l.text ? '\n\n' : '') + ev.text;
-      l.el.querySelector('.md').innerHTML = md(strip(l.text));
+      l.partial = '';
+      return renderLive(l, timelineFor(tid));
     } else {
       l.tools.push(ev.tool);
       l.el.querySelector('.extras').replaceChildren(toolsEl(l.tools));
