@@ -296,7 +296,8 @@ async def planner_step(run_id, thread, pending):
         await post(run_id, thread["id"], "system", f"Planner turn failed. Resume or send a message to retry.\n\n{res['text']}")
         return "ERROR"
     status = parse_status(res["text"])
-    await post(run_id, thread["id"], "planner", res["text"], {"status": status, "tools": res["tools"], "model": res["model"]})
+    await post(run_id, thread["id"], "planner", res["text"],
+               {"status": status, "tools": res["tools"], "model": res["model"], "usage": res.get("usage")})
     return status
 
 
@@ -312,7 +313,9 @@ async def executor_step(run_id, thread, instruction):
                     f"[--tail N]; logs are in .sgc/logs/<name>.log. Run each helper exactly in that form as its own "
                     f"command from the workspace (round and token are already set): an env-var prefix, cd, && or ; "
                     f"gets it blocked]")
-    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=run["executor_session"],
+    # fresh session every round: the Planner's instruction is self-contained, and resuming made each round
+    # re-read every earlier round (chessy executor: 900k tokens of context by round 10)
+    res = await agent_turn(run_id, thread["id"], "executor", instruction,
                            env={"SGC_ROUND": str(n), "SGC_RUN_TOKEN": run_token(run_id),
                                 "SGC_SVC_URL": f"http://127.0.0.1:{PORT}/svc"})
     if res["session_id"]:
@@ -331,6 +334,7 @@ async def executor_step(run_id, thread, instruction):
                  and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
                {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"], "model": res["model"],
+                "usage": res.get("usage"),
                 "attachments": [att_meta("screenshots", f) for f in new]})
     return True
 

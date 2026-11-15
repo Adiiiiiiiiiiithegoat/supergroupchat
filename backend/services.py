@@ -13,6 +13,7 @@ import time
 from . import db, jobs
 from .agents import kill_tree
 
+ANSI_RE = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # ponytail: CSI only; a sequence split across reads leaks through
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
 LOG_MAX = 5 * 1024 * 1024
 SGC_IGNORED = ("attachments", "screenshots", "logs")  # folders under <workspace>/.sgc/
@@ -71,6 +72,7 @@ async def _pump(run_id, name, proc, ws):
     f = open(path, "ab")
     try:
         while chunk := await proc.stdout.read(8192):
+            chunk = ANSI_RE.sub(b"", chunk)  # colour codes are noise in the panel and in the Executor's log reads
             if f.tell() + len(chunk) > LOG_MAX:
                 f.close()
                 os.replace(path, path + ".1")

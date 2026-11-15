@@ -63,16 +63,19 @@ COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--include-partia
           "--settings", AGENT_SETTINGS, "--strict-mcp-config"]
 PLANNER_FLAGS = [
     "--append-system-prompt-file", PLANNER_PROMPT,
-    "--disallowedTools", "Edit", "Write", "NotebookEdit",
+    "--disallowedTools", "Edit", "Write", "NotebookEdit", "Monitor",
     "--allowedTools", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
     *shell_rules("git diff", "git log", "git status", "git show"),
 ]
 EXECUTOR_FLAGS = [
     "--append-system-prompt-file", EXECUTOR_PROMPT,
     "--permission-mode", "acceptEdits",
+    # Monitor wakes the model on every output line, re-reading the whole context each time (chessy: ~30 wakeups x 400k)
+    "--disallowedTools", "Monitor",
     "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep",
     *shell_rules("git status", "git diff", "git log", "git show", "python", "py", "pip",
-                 "pytest", "npm", "npx", "node", "ls", "mkdir", "cat"),
+                 "pytest", "npm", "npx", "node", "ls", "mkdir", "cat",
+                 "vercel", "neonctl", "neon", "curl"),  # cloud CLIs: Aditya logs in once in his own terminal
 ]
 
 STATUS_RE = re.compile(r"STATUS:\W*(CONTINUE|DONE|NEED_ADITYA)")
@@ -108,6 +111,12 @@ def parse_status(text):
 
 def strip_status(text):
     return "\n".join(l for l in text.splitlines() if not STATUS_RE.search(l)).strip()
+
+
+def context_tokens(u):
+    """Input tokens of one call (its context size), or of a whole turn when given the result's summed usage."""
+    u = u or {}
+    return u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
 
 
 def tool_summary(block):
@@ -148,8 +157,10 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     if model:
         assert MODEL_NAME_RE.fullmatch(model), model
         args += ["--model", model]
-    # Pro login only, never API billing
-    env = {**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}, **(env or {})}
+    # Pro login only, never API billing. Compact at ~200k like a normal terminal session: 1M-context models
+    # otherwise grow to 900k and re-read all of it every call.
+    env = {**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"},
+           "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000", **(env or {})}
     try:
         proc = await asyncio.create_subprocess_exec(
             *args, cwd=cwd, env=env, limit=64 * 1024 * 1024,
@@ -160,7 +171,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
         raise
     if on_proc:
         on_proc(proc)
-    result, rate_info, tools, version, used_model, mcp_status = None, None, [], None, None, []
+    result, rate_info, tools, version, used_model, mcp_status, ctx = None, None, [], None, None, [], 0
     stderr_task = asyncio.create_task(proc.stderr.read())
     try:
         proc.stdin.write(prompt.encode("utf-8"))
@@ -178,6 +189,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
             elif ev.get("type") == "assistant":
                 if ev["message"].get("model", "<synthetic>") != "<synthetic>" and not ev.get("parent_tool_use_id"):
                     used_model = ev["message"]["model"]  # what actually answered (subagents excluded)
+                    ctx = context_tokens(ev["message"].get("usage")) or ctx
                 for block in ev["message"].get("content", []):
                     if block.get("type") == "text" and block.get("text") and on_text:
                         await on_text(block["text"])
@@ -207,7 +219,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     return {"text": text, "session_id": (result or {}).get("session_id"), "is_error": result is None or bool(result.get("is_error")),
             "tools": tools, "limited": None if bad_model else usage_limit(result, rate_info, text),
             "model_error": bad_model, "model": used_model, "version": version,
-            "mcp_servers": mcp_status}
+            "mcp_servers": mcp_status, "usage": {"ctx": ctx, "read": context_tokens((result or {}).get("usage")),
+                                                  "out": ((result or {}).get("usage") or {}).get("output_tokens", 0)}}
 
 
 SELFCHECK_PROMPT = """Startup self-check. Do not use any tools; answer from the CLAUDE.md contents already in your context.

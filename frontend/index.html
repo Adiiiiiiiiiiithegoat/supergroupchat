@@ -544,7 +544,8 @@ function el(tag, cls, text) {
   return e;
 }
 const folder = p => p.split(/[\\/]/).filter(Boolean).pop() || p;
-const clock = iso => new Date(iso).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const kTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.round(n / 1e3) + 'k';
+const clock = iso =>new Date(iso).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < 60) return 'just now';
@@ -757,6 +758,7 @@ function renderMsg(m, inBranch) {
     const head = e.querySelector('.chead');
     head.append(el('time', '', clock(m.created_at)));
     if (m.meta.model) head.append(el('span', 'model', m.meta.model));
+    if (m.meta.usage?.read) head.append(el('span', 'model', `ctx ${kTok(m.meta.usage.ctx)} · read ${kTok(m.meta.usage.read)}`));
     if (m.meta.status) head.append(el('span', `pill ${m.meta.status}`, PILL[m.meta.status] || m.meta.status));
     if (!inBranch) head.append(askBtn(m.id));
     e.querySelector('.md').innerHTML = md(strip(m.content));

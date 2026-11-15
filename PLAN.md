@@ -102,8 +102,13 @@
 - [x] Planner only plans until Start building (prompt rule + per-turn planning note from the backend)
 - [x] Arcade chime when it's my turn (reply outside a running loop, branch reply, or loop stops)
 - [x] Rename runs (run menu → Rename run…; blank resets to the folder name)
+- [x] Token diet: fresh Executor session each round, auto-compact at 200k, Monitor tool blocked
+- [x] Per-message token counts (ctx · read) in the card header
+- [x] Executor does cloud setup itself (vercel, neonctl, curl allowed; Aditya only logs in)
+- [x] Strip ANSI colour codes from service logs
 
 ## Later
+- [ ] Live activity view: Executor tool calls with their output, terminal-style
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
 - [ ] Run export: transcript + end-of-run summary in <workspace>/.sgc/
 - [ ] Project notes file read by every new run (memory across runs)
