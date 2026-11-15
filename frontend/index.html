@@ -541,6 +541,7 @@ const NAMES = {planner: 'Planner', executor: 'Executor', aditya: 'You', system: 
 const PILL = {CONTINUE: 'Continue', DONE: 'Done', NEED_ADITYA: 'Needs you'};
 const STATUS = {discussing: 'Discussing', running: 'Running', paused: 'Paused', done: 'Done', stopped: 'Stopped'};
 const STATUS_RE = /\n*[ \t]*STATUS:\s*(CONTINUE|DONE|NEED_ADITYA)\s*$/;
+const FRESH_RE = /^\W*EXECUTOR:\W*FRESH\W*$\n?/gim;
 
 // ---------- small helpers ----------
 const store = {  // per-browser conveniences only; storage can be unavailable
@@ -671,7 +672,7 @@ function md(src) {
 }
 
 // ---------- messages ----------
-const strip = s => s.replace(STATUS_RE, '');
+const strip = s => s.replace(STATUS_RE, '').replace(FRESH_RE, '');
 function details(summary, body) {
   const d = el('details');
   const s = el('summary');
@@ -769,6 +770,7 @@ function renderMsg(m, inBranch) {
     head.append(el('time', '', clock(m.created_at)));
     if (m.meta.model) head.append(el('span', 'model', m.meta.model));
     if (m.meta.usage?.read) head.append(el('span', 'model', `ctx ${kTok(m.meta.usage.ctx)} · read ${kTok(m.meta.usage.read)}`));
+    if (m.meta.new_session) head.append(el('span', 'model', 'new session'));
     if (m.meta.status) head.append(el('span', `pill ${m.meta.status}`, PILL[m.meta.status] || m.meta.status));
     if (!inBranch) head.append(askBtn(m.id));
     e.querySelector('.md').innerHTML = md(strip(m.content));

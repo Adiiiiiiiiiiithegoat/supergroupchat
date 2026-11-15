@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from . import auth, db, jobs, services
 from .services import sgc_dir
 from .agents import (MODEL_NAME_RE, always_rule, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, run_turn,
-                     strip_status, tool_summary)
+                     strip_status, tool_summary, wants_fresh)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.getenv("PORT", "8787"))
@@ -404,7 +404,7 @@ def executor_resume(run):
     return run["executor_session"] if t and time.time() - t < EXECUTOR_WARM_SECS else None
 
 
-async def executor_step(run_id, thread, instruction):
+async def executor_step(run_id, thread, instruction, fresh=False):
     """Returns False if a usage limit cut it off: the round isn't counted or committed, and Resume reruns it."""
     run = db.get_run(run_id)
     n, ws = run["round"] + 1, run["workspace"]
@@ -416,7 +416,8 @@ async def executor_step(run_id, thread, instruction):
                     f"[--tail N]; logs are in .sgc/logs/<name>.log. Run each helper exactly in that form as its own "
                     f"command from the workspace (round and token are already set): an env-var prefix, cd, && or ; "
                     f"gets it blocked]")
-    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=executor_resume(run),
+    resume = None if fresh else executor_resume(run)  # fresh: the Planner moved to an unrelated task
+    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=resume,
                            env={"SGC_ROUND": str(n), "SGC_RUN_TOKEN": run_token(run_id),
                                 "SGC_SVC_URL": f"http://127.0.0.1:{PORT}/svc"})
     if res["session_id"]:
@@ -435,7 +436,7 @@ async def executor_step(run_id, thread, instruction):
                  and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
                {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"], "model": res["model"],
-                "usage": res.get("usage"),
+                "usage": res.get("usage"), "new_session": resume is None,
                 "attachments": [att_meta("screenshots", f) for f in new]})
     return True
 
@@ -475,7 +476,7 @@ async def drive(run_id):
                 await post(run_id, thread["id"], "system", f"Round cap ({MAX_ROUNDS}) reached; loop stopped.")
                 await set_run(run_id, status="stopped")
                 break
-            if not await executor_step(run_id, thread, strip_status(last["content"])):
+            if not await executor_step(run_id, thread, strip_status(last["content"]), fresh=wants_fresh(last["content"])):
                 want_loop[run_id] = False
                 await set_run(run_id, status="paused")
                 break

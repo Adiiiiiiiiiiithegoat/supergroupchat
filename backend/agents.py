@@ -112,8 +112,16 @@ def parse_status(text):
     return found[-1] if found else "NEED_ADITYA"
 
 
+# The Planner's line for "unrelated task: give the Executor a clean session" (old rounds would be dead weight)
+FRESH_RE = re.compile(r"^\W*EXECUTOR:\W*FRESH\W*$", re.I | re.M)
+
+
+def wants_fresh(text):
+    return bool(FRESH_RE.search(text or ""))
+
+
 def strip_status(text):
-    return "\n".join(l for l in text.splitlines() if not STATUS_RE.search(l)).strip()
+    return "\n".join(l for l in text.splitlines() if not STATUS_RE.search(l) and not FRESH_RE.search(l)).strip()
 
 
 def context_tokens(u):
@@ -318,6 +326,9 @@ if __name__ == "__main__":
     assert usage_limit({"is_error": True}, None, "Claude AI usage limit reached|1700000000") is not None
     assert usage_limit({"is_error": True}, None, "API Error: 500 overloaded") is None
     assert usage_limit(ok, None, "we should add rate limiting to the API") is None  # normal text, not an error
+    assert wants_fresh("Build the login page.\nEXECUTOR: FRESH\nSTATUS: CONTINUE") and wants_fresh("**EXECUTOR: FRESH**")
+    assert not wants_fresh("Keep the executor: fresh eyes help") and not wants_fresh("EXECUTOR: FRESH start later")
+    assert strip_status("Do X.\nEXECUTOR: FRESH\nSTATUS: CONTINUE") == "Do X."
     rule = {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "mkdir x"}], "behavior": "allow"}
     req = {"input": {"command": "mkdir x"}, "permission_suggestions": [{"type": "addDirectories"}, rule]}
     assert permission_answer(req, "allow") == {"behavior": "allow", "updatedInput": {"command": "mkdir x"}}

@@ -386,6 +386,19 @@ async def test_keep_alive_pings_only_warm_recent_sessions():
     assert calls == [("executor", "e-1", True, True)] and time.time() - main.touched["e-1"] < 5
 
 
+async def test_planner_can_ask_for_a_fresh_executor():
+    r, t = new_run()
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    resumes.clear()
+    await drive_with(r, ("executor", {"text": "did it", "session_id": "exec-9"}),
+                     ("planner", {"text": "Now the settings page.\nEXECUTOR: FRESH\nSTATUS: CONTINUE"}),
+                     ("executor", {"text": "done", "session_id": "exec-10"}), ("planner", {"text": "ok\nSTATUS: DONE"}))
+    assert [x for x in resumes if x[0] == "executor"] == [("executor", None), ("executor", None)]  # warm, but unrelated task
+    assert "EXECUTOR: FRESH" not in prompts[2] and prompts[2].startswith("Now the settings page.")
+    ex = db.all_("SELECT * FROM messages WHERE run_id=? AND role='executor' ORDER BY id", r)
+    assert [m["meta"]["new_session"] for m in ex] == [True, True]
+
+
 async def run_all():
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

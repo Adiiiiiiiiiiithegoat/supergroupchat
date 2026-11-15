@@ -106,6 +106,7 @@
 - [x] Executor permission prompts relayed to the UI (Allow / Allow, don't ask again / Deny), like the terminal
 - [x] Executor 'Allow everything' (bypass) switch per run, on by default
 - [x] Keep-alive pings keep warm sessions cached for KEEP_WARM_HOURS (no cold re-writes after short breaks)
+- [x] Planner can start a clean Executor session for unrelated work (EXECUTOR: FRESH)
 - [x] Per-message token counts (ctx · read) in the card header
 - [x] Executor does cloud setup itself (vercel, neonctl, curl allowed; Aditya only logs in)
 - [x] Strip ANSI colour codes from service logs
