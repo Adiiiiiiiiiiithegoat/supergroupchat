@@ -9,7 +9,7 @@ tmp = tempfile.mkdtemp()
 os.environ["SGC_DB"] = os.path.join(tmp, "test.db")
 from . import db, main  # noqa: E402  (must import after SGC_DB is set)
 
-script, prompts, models, mcps, resumes, perms = [], [], [], [], [], []
+script, prompts, models, mcps, resumes, perms, bypasses = [], [], [], [], [], [], []
 
 
 async def fake_turn(role, prompt, cwd, **kw):
@@ -20,6 +20,7 @@ async def fake_turn(role, prompt, cwd, **kw):
     models.append((role, kw.get("model")))
     mcps.append((role, kw.get("mcp")))
     resumes.append((role, kw.get("resume")))
+    bypasses.append((role, kw.get("bypass")))
     if "ask" in res:  # the Executor hits a tool call outside its allowlist
         res = {**res}
         perms.append(await kw["on_permission"](res.pop("ask")))
@@ -307,6 +308,7 @@ async def test_executor_resumes_warm_session_starts_fresh_when_cold():
                      ("executor", {"text": "did more", "session_id": "exec-1"}), ("planner", {"text": "ask\nSTATUS: NEED_ADITYA"}))
     assert [x for x in resumes if x[0] == "executor"] == [("executor", None), ("executor", "exec-1")]  # warm: same session
     db.conn.execute("UPDATE messages SET created_at=? WHERE run_id=? AND role='executor'", ("2020-01-01T00:00:00+00:00", r))
+    main.touched["exec-1"] = time.time() - 2 * 3600  # last turn or keep-alive two hours ago
     await main.post(r, t, "planner", "again\nSTATUS: CONTINUE", {"status": "CONTINUE"})
     resumes.clear()
     await drive_with(r, ("executor", {"text": "ok", "session_id": "exec-2"}), ("planner", {"text": "fine\nSTATUS: DONE"}))
@@ -339,6 +341,49 @@ async def test_permission_waits_for_aditya():
         assert False, "answered a request that's no longer waiting"
     except main.HTTPException as e:
         assert e.status_code == 409
+
+
+async def test_bypass_on_by_default_and_switchable():
+    r, t = new_run()
+    assert db.get_run(r)["executor_bypass"] == 1
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    bypasses.clear()
+    await drive_with(r, ("executor", {"text": "did it"}), ("planner", {"text": "more\nSTATUS: CONTINUE"}),
+                     ("executor", {"text": "x", "side_effect": lambda cwd, kw: None}), ("planner", {"text": "ok\nSTATUS: NEED_ADITYA"}))
+    assert bypasses[0] == ("executor", True) and bypasses[1] == ("planner", False)  # the Planner never bypasses
+    await main.set_bypass(r, main.Bypass(bypass=False))
+    await main.post(r, t, "planner", "again\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    bypasses.clear()
+    await drive_with(r, ("executor", {"text": "y"}), ("planner", {"text": "fine\nSTATUS: DONE"}))
+    assert bypasses[0] == ("executor", False)
+
+
+async def test_keep_alive_pings_only_warm_recent_sessions():
+    r, t = new_run()
+    await main.set_run(r, status="paused", planner_session="p-1", executor_session="e-1")
+    await main.post(r, t, "aditya", "brb")
+    now = time.time()
+    main.touched["p-1"] = now - 52 * 60   # due: warm for a few more minutes
+    main.touched["e-1"] = now - 20 * 60   # not due yet
+    due = [(run["id"], role) for run, role in main.due_pings(now) if run["id"] == r]
+    assert due == [(r, "planner")], due
+    main.touched["p-1"] = now - 70 * 60   # already cold: a ping would pay the full re-write, so leave it
+    assert not [x for x in main.due_pings(now) if x[0]["id"] == r]
+    main.touched["p-1"] = now - 52 * 60
+    db.conn.execute("UPDATE messages SET created_at=? WHERE run_id=?", ("2020-01-01T00:00:00+00:00", r))
+    assert not [x for x in main.due_pings(now) if x[0]["id"] == r]  # nothing said for > KEEP_WARM_HOURS: let it go
+    calls = []
+
+    async def fake_ping_turn(role, prompt, cwd, **kw):
+        calls.append((role, kw["resume"], prompt == main.PING_PROMPT, kw["bypass"]))
+        return {"text": "ok", "session_id": kw["resume"], "is_error": False, "usage": {"ctx": 1000}}
+
+    main.run_turn = fake_ping_turn
+    try:
+        await main.ping(db.get_run(r), "executor")
+    finally:
+        main.run_turn = fake_turn
+    assert calls == [("executor", "e-1", True, True)] and time.time() - main.touched["e-1"] < 5
 
 
 async def run_all():

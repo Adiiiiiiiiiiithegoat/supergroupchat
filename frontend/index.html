@@ -480,6 +480,10 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   <div class="mpick" id="mpExecutor" data-label="Executor"></div>
   <p class="hint">Applies from each agent's next turn. Side threads use the Planner model.</p>
   <hr>
+  <div class="mlabel">Executor permissions</div>
+  <div class="seg" id="permSeg"><button data-bypass="1">Allow everything</button><button data-bypass="0">Ask first</button></div>
+  <p class="hint" id="permHint"></p>
+  <hr>
   <div class="mlabel">MCP servers for the Executor</div>
   <div class="mcp" id="mcpList"></div>
   <p class="hint">None load by default. Enabled ones load from the Executor's next turn; the Planner never gets any.</p>
@@ -1071,8 +1075,24 @@ function getPick(box) {
   const sel = box.querySelector('select');
   return sel.value === 'custom' ? box.querySelector('input').value.trim() : sel.value;
 }
+const PERM_HINT = {1: "Like your terminal's bypass mode: the Executor runs any command without asking.",
+                   0: 'Common commands run straight away; anything else waits for your OK in the chat.'};
+function renderPermSeg() {
+  const on = run?.executor_bypass ? 1 : 0;
+  for (const b of $('permSeg').children) b.setAttribute('aria-pressed', +b.dataset.bypass === on);
+  $('permHint').textContent = PERM_HINT[on];
+}
+$('permSeg').onclick = async e => {
+  const b = e.target.closest('button');
+  if (!b || !run) return;
+  const bypass = b.dataset.bypass === '1';
+  await api(`/api/runs/${run.id}/bypass`, {bypass});
+  run.executor_bypass = +bypass; renderPermSeg();
+  toast(`Executor: ${bypass ? 'allow everything' : 'ask first'}, from its next turn.`);
+};
 $('modelMenu').addEventListener('beforetoggle', async e => {
   if (e.newState !== 'open' || !run) return;
+  renderPermSeg();
   setPick($('mpPlanner'), run.planner_model); setPick($('mpExecutor'), run.executor_model);
   const d = await api(`/api/runs/${run.id}/mcp`), list = $('mcpList');
   list.replaceChildren();

@@ -104,6 +104,8 @@
 - [x] Rename runs (run menu → Rename run…; blank resets to the folder name)
 - [x] Token diet: Executor resumes only while its cache is warm (<55 min), else fresh; auto-compact at 200k; Monitor blocked
 - [x] Executor permission prompts relayed to the UI (Allow / Allow, don't ask again / Deny), like the terminal
+- [x] Executor 'Allow everything' (bypass) switch per run, on by default
+- [x] Keep-alive pings keep warm sessions cached for KEEP_WARM_HOURS (no cold re-writes after short breaks)
 - [x] Per-message token counts (ctx · read) in the card header
 - [x] Executor does cloud setup itself (vercel, neonctl, curl allowed; Aditya only logs in)
 - [x] Strip ANSI colour codes from service logs

@@ -30,7 +30,8 @@ for col in ("auto_resume_at REAL",  # unix seconds; dbs created before auto-resu
             "archived INTEGER NOT NULL DEFAULT 0",
             "planner_model TEXT", "executor_model TEXT",  # NULL = the CLI default
             "mcp_servers TEXT",  # JSON list of MCP server names the Executor loads; NULL = none
-            "name TEXT"):  # display name; NULL = the workspace folder name
+            "name TEXT",  # display name; NULL = the workspace folder name
+            "executor_bypass INTEGER NOT NULL DEFAULT 1"):  # 1 = bypassPermissions (Aditya's terminal), 0 = ask
     try:
         conn.execute(f"ALTER TABLE runs ADD COLUMN {col}")
     except sqlite3.OperationalError:

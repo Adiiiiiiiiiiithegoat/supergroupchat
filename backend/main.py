@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -60,6 +61,7 @@ async def lifespan(app):
     reset_stale_runs()
     reschedule_auto_resumes()
     await services.restart_all()
+    asyncio.create_task(keep_warm())
     if SKIP_STARTUP_CHECK:
         print("[sgc] CLAUDE.md self-check skipped (SKIP_STARTUP_CHECK=1)", flush=True)
     else:
@@ -82,6 +84,14 @@ perm_waits: dict[str, asyncio.Future] = {}  # permission request id -> Aditya's 
 # Claude Code keeps prompt cache for an hour; resuming a session after that re-writes its whole context at 2x input
 # price (chessy: four cold resumes cost a third of the Executor's spend), so the Executor starts fresh instead.
 EXECUTOR_WARM_SECS = 55 * 60
+# Keep-alive: a one-line turn reads the whole context from cache, which restarts its hour (tested: 89k read, 1k written,
+# 19 out, same session; ~$0.03 on Opus vs ~$0.71 to re-write that context cold). Pings only go to a session that is
+# still warm, every ~50 min, until KEEP_WARM_HOURS after the run's last message; then it's left to go cold.
+KEEP_WARM_HOURS = float(os.getenv("KEEP_WARM_HOURS", "8"))
+PING_AFTER, PING_BEFORE = 50 * 60, 58 * 60  # ping a session whose cache was last used in this window
+PING_PROMPT = "[Keep-alive from sgc so the prompt cache stays warm. Reply with just: ok. No tools.]"
+touched: dict[str, float] = {}  # session id -> when its cache was last used (turn or ping)
+session_locks: dict[str, asyncio.Lock] = {}  # a ping and a real turn never append to the same session at once
 
 
 async def broadcast(**event):
@@ -200,13 +210,80 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
     await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=True,
                     since=speaking[thread_id]["since"])
     try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
-        return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, model=run[f"{role}_model"],
-                              mcp=json.loads(run["mcp_servers"] or "[]"), on_text=on_text, on_delta=on_delta, on_tool=on_tool,
-                              on_proc=on_proc, env=env, on_permission=on_permission if role == "executor" else None)
+        async with session_lock(resume, fork):
+            res = await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, on_text=on_text, on_delta=on_delta,
+                                 on_tool=on_tool, on_proc=on_proc, env=env,
+                                 on_permission=on_permission if role == "executor" else None, **turn_settings(run, role))
+        if res.get("session_id"):
+            touched[res["session_id"]] = time.time()
+        return res
     finally:
         speaking.pop(thread_id, None)
         procs[run_id] = {p for p in procs.get(run_id, ()) if p.returncode is None}
         await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=False)
+
+
+def turn_settings(run, role):
+    """Everything that shapes an agent's prompt prefix. Pings must send the same, or they'd miss the cache."""
+    return {"model": run[f"{role}_model"], "mcp": json.loads(run["mcp_servers"] or "[]"),
+            "bypass": role == "executor" and bool(run["executor_bypass"])}
+
+
+def session_lock(resume, fork):
+    if not resume or fork:  # a new or forked session appends to nothing shared
+        return contextlib.nullcontext()
+    return session_locks.setdefault(resume, asyncio.Lock())
+
+
+def last_used(run, role):
+    """When this agent's session last hit the cache: our own record, else (after a server restart) its last message."""
+    sid = run[f"{role}_session"]
+    if sid in touched:
+        return touched[sid]
+    t = db.one("SELECT max(created_at) AS t FROM messages WHERE run_id=? AND role=?", run["id"], role)["t"]
+    return datetime.fromisoformat(t).timestamp() if t else None
+
+
+def due_pings(now):
+    """(run, role) pairs whose session is still warm but due a keep-alive."""
+    out = []
+    for run in db.all_("SELECT * FROM runs WHERE archived=0 AND auto_resume_at IS NULL "
+                       "AND status IN ('discussing', 'running', 'paused')"):  # a limit pause would just fail the ping
+        last = db.one("SELECT max(created_at) AS t FROM messages WHERE run_id=?", run["id"])["t"]
+        if not last or now - datetime.fromisoformat(last).timestamp() > KEEP_WARM_HOURS * 3600:
+            continue
+        for role in ("planner", "executor"):
+            t = run[f"{role}_session"] and last_used(run, role)
+            if t and PING_AFTER < now - t < PING_BEFORE:
+                out.append((run, role))
+    return out
+
+
+async def ping(run, role):
+    sid = run[f"{role}_session"]
+    lock = session_locks.setdefault(sid, asyncio.Lock())
+    if lock.locked():  # a real turn is using it, which keeps it warm anyway
+        return
+    async with lock:
+        res = await run_turn(role, PING_PROMPT, run["workspace"], resume=sid, **turn_settings(run, role),
+                             on_proc=lambda p: jobs.assign(run["id"], p.pid))
+    if res.get("session_id"):
+        touched[res["session_id"]] = time.time()
+    u = res.get("usage") or {}
+    print(f"[sgc] keep-alive run {run['id']} {role}: {u.get('ctx', 0) // 1000}k context, "
+          f"{'error: ' + res['text'][:120] if res['is_error'] else 'ok'}", flush=True)
+
+
+async def keep_warm():
+    if KEEP_WARM_HOURS <= 0:
+        return
+    while True:
+        await asyncio.sleep(120)
+        try:
+            for run, role in due_pings(time.time()):
+                await ping(run, role)
+        except Exception:
+            traceback.print_exc()
 
 
 def pending_for_planner(run_id, thread_id):
@@ -322,11 +399,9 @@ async def planner_step(run_id, thread, pending):
 
 
 def executor_resume(run):
-    """The Executor's session while its prompt cache is still warm, else None (fresh session)."""
-    last = db.one("SELECT max(created_at) AS t FROM messages WHERE run_id=? AND role='executor'", run["id"])["t"]
-    if not run["executor_session"] or not last:
-        return None
-    return run["executor_session"] if time.time() - datetime.fromisoformat(last).timestamp() < EXECUTOR_WARM_SECS else None
+    """The Executor's session while its prompt cache is still warm (keep-alives count), else None (fresh session)."""
+    t = run["executor_session"] and last_used(run, "executor")
+    return run["executor_session"] if t and time.time() - t < EXECUTOR_WARM_SECS else None
 
 
 async def executor_step(run_id, thread, instruction):
@@ -666,6 +741,18 @@ async def set_mcp(run_id: int, body: Mcp):
     if unknown := set(body.servers) - set(mcp_available(run["workspace"])):
         raise HTTPException(400, f"no MCP server named {', '.join(sorted(unknown))[:200]}")
     await set_run(run_id, mcp_servers=json.dumps(sorted(set(body.servers))) if body.servers else None)
+    return {"ok": True}
+
+
+class Bypass(BaseModel):
+    bypass: bool
+
+
+@app.post("/api/runs/{run_id}/bypass")  # before the catch-all /{action} route
+async def set_bypass(run_id: int, body: Bypass):
+    """Executor permission mode, from its next turn: bypass (allow everything) or ask for anything off the allowlist."""
+    need_run(run_id)
+    await set_run(run_id, executor_bypass=int(body.bypass))
     return {"ok": True}
 
 

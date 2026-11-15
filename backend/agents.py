@@ -73,7 +73,6 @@ PLANNER_FLAGS = [
 EXECUTOR_FLAGS = [
     "--input-format", "stream-json", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
     "--append-system-prompt-file", EXECUTOR_PROMPT,
-    "--permission-mode", "acceptEdits",
     # Monitor wakes the model on every output line, re-reading the whole context each time (chessy: ~30 wakeups x 400k)
     "--disallowedTools", "Monitor",
     "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep",
@@ -163,11 +162,12 @@ def kill_tree(pid):
 
 
 async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_delta=None, on_tool=None, on_proc=None,
-                   env=None, model=None, mcp=None, on_permission=None):
+                   env=None, model=None, mcp=None, on_permission=None, bypass=False):
     """Run one agent turn. Returns {text, session_id, is_error, tools, limited}.
     mcp: names of MCP servers to load (Executor only; the Planner stays read-only and gets none).
     on_permission(request) -> "allow" | "always" | "deny": asked for each Executor tool call outside its allowlist;
-    without it those calls are denied."""
+    without it those calls are denied.
+    bypass: Executor runs in bypassPermissions (everything allowed, like Aditya's terminal) instead of acceptEdits."""
     exe = claude_exe()
     servers = {n: d for n, d in mcp_available(cwd).items() if n in (mcp or ())} if role == "executor" else {}
     mcp_cfg = NO_MCP
@@ -178,6 +178,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     # mcp rules extend the role's --allowedTools list (its last flag); --mcp-config takes exactly one file here
     args = [exe, *COMMON, *(PLANNER_FLAGS if role == "planner" else EXECUTOR_FLAGS),
             *map(mcp_rule, servers), "--mcp-config", mcp_cfg]
+    if role == "executor":  # Monitor stays disallowed either way (--disallowedTools applies in bypass too, tested)
+        args += ["--permission-mode", "bypassPermissions" if bypass else "acceptEdits"]
     if resume:
         args += ["--resume", resume] + (["--fork-session"] if fork else [])
     if model:
