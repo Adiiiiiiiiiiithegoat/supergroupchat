@@ -102,7 +102,8 @@
 - [x] Planner only plans until Start building (prompt rule + per-turn planning note from the backend)
 - [x] Arcade chime when it's my turn (reply outside a running loop, branch reply, or loop stops)
 - [x] Rename runs (run menu → Rename run…; blank resets to the folder name)
-- [x] Token diet: fresh Executor session each round, auto-compact at 200k, Monitor tool blocked
+- [x] Token diet: Executor resumes only while its cache is warm (<55 min), else fresh; auto-compact at 200k; Monitor blocked
+- [x] Executor permission prompts relayed to the UI (Allow / Allow, don't ask again / Deny), like the terminal
 - [x] Per-message token counts (ctx · read) in the card header
 - [x] Executor does cloud setup itself (vercel, neonctl, curl allowed; Aditya only logs in)
 - [x] Strip ANSI colour codes from service logs

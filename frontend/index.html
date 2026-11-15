@@ -226,6 +226,12 @@ select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); animation: pulse 1.2s infinite; }
 .typing-dots i:nth-child(2) { animation-delay: .2s; } .typing-dots i:nth-child(3) { animation-delay: .4s; }
 .card.live .md:empty { display: none; }
+.perm { margin-top: 10px; padding: 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--raised); }
+.perm-q { font-weight: 600; margin-bottom: 6px; }
+.perm code { display: block; font: 12.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto;
+  background: var(--panel); border-radius: 8px; padding: 8px 10px; }
+.perm .hint { margin-top: 6px; }
+.perm .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
 /* empty states */
 .empty { margin: auto; text-align: center; max-width: 440px !important; padding: 24px; }
@@ -807,9 +813,34 @@ function liveCard(tid) {
   }
   t.querySelector('.empty')?.remove();
   if (l.el.parentNode !== t) t.append(l.el);
+  if (speaking[tid]?.perm && !l.el.querySelector('.perm')) renderPerm(tid);
   return l;
 }
 function dropLive(tid) { live[tid]?.el.remove(); delete live[tid]; }
+// a tool call outside the Executor's allowlist waits here for Aditya, like a terminal permission prompt
+function renderPerm(tid) {
+  const l = live[tid];
+  if (!l) return;
+  l.el.querySelector('.perm')?.remove();
+  const p = speaking[tid]?.perm;
+  if (!p) return;
+  const box = el('div', 'perm');
+  box.append(el('div', 'perm-q', `Executor wants to use ${p.tool}`), el('code', '', p.summary.replace(/^[^:]*: /, '')));
+  if (p.detail) box.append(el('div', 'hint', p.detail));
+  const btns = el('div', 'btns');
+  const choices = [['allow', 'Allow', 'primary'], ...(p.always ? [['always', "Allow, don't ask again", '']] : []), ['deny', 'Deny', 'ghost']];
+  for (const [decision, label, cls] of choices) {
+    const b = el('button', cls, label);
+    b.onclick = () => {
+      btns.querySelectorAll('button').forEach(x => x.disabled = true);
+      api(`/api/runs/${run.id}/permission`, {id: p.id, decision}).catch(() => btns.querySelectorAll('button').forEach(x => x.disabled = false));
+    };
+    btns.append(b);
+  }
+  box.append(btns);
+  l.el.querySelector('.cbody').append(box);
+  follow(timelineFor(tid));
+}
 // re-rendering markdown per token is wasteful; coalesce to one render per frame
 function renderLive(l, t) {
   if (l.queued) return;
@@ -919,8 +950,8 @@ function renderWorking() {
     const sp = tid != null && speaking[tid];
     $(bar).hidden = !sp;
     if (!sp) continue;
-    $(bar).querySelector('.wtext').textContent = `${NAMES[sp.role]} is working… ${elapsed(sp.since)}`;
-    $(bar).querySelector('.wtool').textContent = sp.tool ? `· ${sp.tool}` : '';
+    $(bar).querySelector('.wtext').textContent = sp.perm ? `${NAMES[sp.role]} is waiting for your OK` : `${NAMES[sp.role]} is working… ${elapsed(sp.since)}`;
+    $(bar).querySelector('.wtool').textContent = sp.perm ? `· ${sp.perm.summary}` : sp.tool ? `· ${sp.tool}` : '';
   }
   renderTitle();
 }
@@ -1429,6 +1460,7 @@ function chime() {
 }
 // ring when it's Aditya's turn: an agent replied while no loop is running (or in a branch), or a loop stopped
 function chimeFor(ev) {
+  if (ev.t === 'perm' && ev.perm) return chime();
   if (ev.t === 'run') {
     const old = runs.find(r => r.id === ev.run.id)?.status;
     if (old === 'running' && ev.run.status !== 'running') chime();
@@ -1475,6 +1507,11 @@ function onEvent(ev) {
       if (l) follow(timelineFor(tid));
     } else { delete speaking[tid]; dropLive(tid); }
     renderHeader(); renderWorking(); renderWaiting(); renderComposer(); renderBranchState();
+  } else if (ev.t === 'perm') {
+    if (speaking[tid]) speaking[tid].perm = ev.perm;
+    if (ev.perm) liveCard(tid);
+    renderPerm(tid);
+    renderWorking();
   } else if (ev.t === 'live' || ev.t === 'live_delta' || ev.t === 'live_tool') {
     if (!speaking[tid]) speaking[tid] = {role: ev.role, since: Date.now() / 1000, tool: null};
     const l = liveCard(tid);

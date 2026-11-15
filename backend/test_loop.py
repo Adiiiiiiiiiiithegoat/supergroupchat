@@ -9,7 +9,7 @@ tmp = tempfile.mkdtemp()
 os.environ["SGC_DB"] = os.path.join(tmp, "test.db")
 from . import db, main  # noqa: E402  (must import after SGC_DB is set)
 
-script, prompts, models, mcps = [], [], [], []
+script, prompts, models, mcps, resumes, perms = [], [], [], [], [], []
 
 
 async def fake_turn(role, prompt, cwd, **kw):
@@ -19,6 +19,10 @@ async def fake_turn(role, prompt, cwd, **kw):
     prompts.append(prompt)
     models.append((role, kw.get("model")))
     mcps.append((role, kw.get("mcp")))
+    resumes.append((role, kw.get("resume")))
+    if "ask" in res:  # the Executor hits a tool call outside its allowlist
+        res = {**res}
+        perms.append(await kw["on_permission"](res.pop("ask")))
     if "side_effect" in res:
         res = {**res}
         res.pop("side_effect")(cwd, kw)
@@ -293,6 +297,48 @@ async def test_mcp_none_by_default_and_per_run_servers():
     mcps.clear()
     await drive_with(r, ("executor", {"text": "did it"}), ("planner", {"text": "ok\nSTATUS: DONE"}))
     assert mcps == [("executor", ["demo"]), ("planner", ["demo"])]  # run_turn itself keeps the Planner MCP-free
+
+
+async def test_executor_resumes_warm_session_starts_fresh_when_cold():
+    r, t = new_run()
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    resumes.clear()
+    await drive_with(r, ("executor", {"text": "did it", "session_id": "exec-1"}), ("planner", {"text": "more\nSTATUS: CONTINUE"}),
+                     ("executor", {"text": "did more", "session_id": "exec-1"}), ("planner", {"text": "ask\nSTATUS: NEED_ADITYA"}))
+    assert [x for x in resumes if x[0] == "executor"] == [("executor", None), ("executor", "exec-1")]  # warm: same session
+    db.conn.execute("UPDATE messages SET created_at=? WHERE run_id=? AND role='executor'", ("2020-01-01T00:00:00+00:00", r))
+    await main.post(r, t, "planner", "again\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    resumes.clear()
+    await drive_with(r, ("executor", {"text": "ok", "session_id": "exec-2"}), ("planner", {"text": "fine\nSTATUS: DONE"}))
+    assert resumes[0] == ("executor", None)  # an hour+ later the cache is cold: fresh session, not a full re-write
+
+
+async def test_permission_waits_for_aditya():
+    r, t = new_run()
+    await main.post(r, t, "planner", "deploy\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    ask = {"tool_name": "Bash", "tool_use_id": "tu-1", "input": {"command": "vercel deploy --prod"}, "description": "Deploy"}
+
+    async def aditya():
+        while "tu-1" not in main.perm_waits:
+            await asyncio.sleep(0.01)
+        assert main.speaking[t]["perm"]["summary"] == "Bash: vercel deploy --prod"  # a reloaded page sees the prompt too
+        try:
+            await main.answer_permission(r, main.Permission(id="tu-1", decision="maybe"))
+            assert False, "accepted an unknown decision"
+        except main.HTTPException as e:
+            assert e.status_code == 400
+        await main.answer_permission(r, main.Permission(id="tu-1", decision="always"))
+
+    perms.clear()
+    helper = asyncio.create_task(aditya())
+    await drive_with(r, ("executor", {"text": "deployed", "ask": ask}), ("planner", {"text": "ok\nSTATUS: DONE"}))
+    await helper
+    assert perms == ["always"] and "tu-1" not in main.perm_waits
+    try:
+        await main.answer_permission(r, main.Permission(id="tu-1", decision="allow"))
+        assert False, "answered a request that's no longer waiting"
+    except main.HTTPException as e:
+        assert e.status_code == 409
 
 
 async def run_all():

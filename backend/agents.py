@@ -58,16 +58,20 @@ def shell_rules(*cmds):
 
 # --append-system-prompt-file isn't in `claude --help` but works (2.1.316); the .cmd shim would cut a
 # multi-line --append-system-prompt at the first newline. Prompt text goes via stdin for the same reason.
-# --permission-prompts none: anything outside the allowlist is denied instead of hanging a headless turn.
-COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompts", "none",
+COMMON = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
           "--settings", AGENT_SETTINGS, "--strict-mcp-config"]
+# Planner: anything outside its read-only allowlist is denied outright.
 PLANNER_FLAGS = [
+    "--permission-prompts", "none",
     "--append-system-prompt-file", PLANNER_PROMPT,
     "--disallowedTools", "Edit", "Write", "NotebookEdit", "Monitor",
     "--allowedTools", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
     *shell_rules("git diff", "git log", "git status", "git show"),
 ]
+# Executor: like Aditya's terminal. The allowlist runs without asking; anything else is sent to us as a
+# can_use_tool control_request (stream-json in, `--permission-prompt-tool stdio`, 2.1.325, tested) and Aditya decides.
 EXECUTOR_FLAGS = [
+    "--input-format", "stream-json", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
     "--append-system-prompt-file", EXECUTOR_PROMPT,
     "--permission-mode", "acceptEdits",
     # Monitor wakes the model on every output line, re-reading the whole context each time (chessy: ~30 wakeups x 400k)
@@ -119,6 +123,26 @@ def context_tokens(u):
     return u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
 
 
+async def send(proc, obj):
+    proc.stdin.write((json.dumps(obj) + "\n").encode("utf-8"))
+    await proc.stdin.drain()
+
+
+def always_rule(req):
+    """The CLI's own "don't ask again" suggestion (a rule saved to the workspace's .claude/settings.local.json)."""
+    return next((s for s in req.get("permission_suggestions") or [] if s.get("type") == "addRules"), None)
+
+
+def permission_answer(req, decision):
+    if decision not in ("allow", "always"):
+        return {"behavior": "deny", "message": "Aditya denied this. Don't retry it; do without it or explain in your "
+                                              "report what you needed and why."}
+    out = {"behavior": "allow", "updatedInput": req.get("input") or {}}
+    if decision == "always" and (rule := always_rule(req)):
+        out["updatedPermissions"] = [rule]
+    return out
+
+
 def tool_summary(block):
     inp = block.get("input") or {}
     detail = next((str(inp[k]) for k in ("command", "file_path", "pattern", "path", "description") if k in inp),
@@ -139,9 +163,11 @@ def kill_tree(pid):
 
 
 async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_delta=None, on_tool=None, on_proc=None,
-                   env=None, model=None, mcp=None):
+                   env=None, model=None, mcp=None, on_permission=None):
     """Run one agent turn. Returns {text, session_id, is_error, tools, limited}.
-    mcp: names of MCP servers to load (Executor only; the Planner stays read-only and gets none)."""
+    mcp: names of MCP servers to load (Executor only; the Planner stays read-only and gets none).
+    on_permission(request) -> "allow" | "always" | "deny": asked for each Executor tool call outside its allowlist;
+    without it those calls are denied."""
     exe = claude_exe()
     servers = {n: d for n, d in mcp_available(cwd).items() if n in (mcp or ())} if role == "executor" else {}
     mcp_cfg = NO_MCP
@@ -174,15 +200,27 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     result, rate_info, tools, version, used_model, mcp_status, ctx = None, None, [], None, None, [], 0
     stderr_task = asyncio.create_task(proc.stderr.read())
     try:
-        proc.stdin.write(prompt.encode("utf-8"))
-        await proc.stdin.drain()
-        proc.stdin.close()
+        streaming_in = role == "executor"  # stdin stays open for permission answers until the result
+        if streaming_in:
+            await send(proc, {"type": "user", "message": {"role": "user", "content": prompt}})
+        else:
+            proc.stdin.write(prompt.encode("utf-8"))
+            await proc.stdin.drain()
+            proc.stdin.close()
         async for line in proc.stdout:
             try:
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if ev.get("type") == "stream_event":  # token chunks; the full block still arrives as "assistant"
+            if ev.get("type") == "control_request":
+                req = ev.get("request") or {}
+                if req.get("subtype") == "can_use_tool":
+                    decision = await on_permission(req) if on_permission else "deny"
+                    answer = {"subtype": "success", "request_id": ev["request_id"], "response": permission_answer(req, decision)}
+                else:  # nothing else is asked of a host here; answer so the CLI never waits on us
+                    answer = {"subtype": "error", "request_id": ev["request_id"], "error": "not supported by sgc"}
+                await send(proc, {"type": "control_response", "response": answer})
+            elif ev.get("type") == "stream_event":  # token chunks; the full block still arrives as "assistant"
                 d = ev["event"].get("delta") or {}
                 if d.get("type") == "text_delta" and on_delta and not ev.get("parent_tool_use_id"):
                     await on_delta(d["text"])
@@ -204,6 +242,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
                 rate_info = ev.get("rate_limit_info")
             elif ev.get("type") == "result":
                 result = ev
+                if streaming_in:
+                    proc.stdin.close()  # end of input: the CLI exits after the result
         await proc.wait()
     finally:
         if proc.returncode is None:
@@ -276,6 +316,11 @@ if __name__ == "__main__":
     assert usage_limit({"is_error": True}, None, "Claude AI usage limit reached|1700000000") is not None
     assert usage_limit({"is_error": True}, None, "API Error: 500 overloaded") is None
     assert usage_limit(ok, None, "we should add rate limiting to the API") is None  # normal text, not an error
+    rule = {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "mkdir x"}], "behavior": "allow"}
+    req = {"input": {"command": "mkdir x"}, "permission_suggestions": [{"type": "addDirectories"}, rule]}
+    assert permission_answer(req, "allow") == {"behavior": "allow", "updatedInput": {"command": "mkdir x"}}
+    assert permission_answer(req, "always")["updatedPermissions"] == [rule]
+    assert permission_answer(req, "deny")["behavior"] == permission_answer(req, None)["behavior"] == "deny"
     unknown = "There's an issue with the selected model (nope). It may not exist or you may not have access to it."
     assert model_error({"is_error": True, "api_error_status": 404}, None, unknown)
     credits = {"status": "rejected", "resetsAt": 1, "errorCode": "credits_required"}

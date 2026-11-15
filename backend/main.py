@@ -17,8 +17,8 @@ from pydantic import BaseModel
 
 from . import auth, db, jobs, services
 from .services import sgc_dir
-from .agents import (MODEL_NAME_RE, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, run_turn,
-                     strip_status)
+from .agents import (MODEL_NAME_RE, always_rule, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, run_turn,
+                     strip_status, tool_summary)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.getenv("PORT", "8787"))
@@ -77,7 +77,11 @@ drivers: dict[int, asyncio.Task] = {}
 procs: dict[int, set] = {}
 busy_threads: set[int] = set()
 auto_resumes: dict[int, asyncio.Task] = {}
-speaking: dict[int, dict] = {}  # thread_id -> {role, since, tool}, so a reloaded page can show who's working
+speaking: dict[int, dict] = {}  # thread_id -> {role, since, tool, perm}, so a reloaded page can show who's working
+perm_waits: dict[str, asyncio.Future] = {}  # permission request id -> Aditya's answer ("allow" | "always" | "deny")
+# Claude Code keeps prompt cache for an hour; resuming a session after that re-writes its whole context at 2x input
+# price (chessy: four cold resumes cost a third of the Executor's spend), so the Executor starts fresh instead.
+EXECUTOR_WARM_SECS = 55 * 60
 
 
 async def broadcast(**event):
@@ -172,17 +176,33 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
         speaking[thread_id]["tool"] = summary
         await broadcast(t="live_tool", run_id=run_id, thread_id=thread_id, role=role, tool=summary)
 
+    async def on_permission(req):
+        """Show the request in the live card and wait for Aditya. Stop kills the process, which cancels this."""
+        perm = {"id": req.get("tool_use_id") or uuid.uuid4().hex, "tool": req.get("display_name") or req.get("tool_name"),
+                "detail": req.get("description") or "", "summary": tool_summary({"name": req.get("tool_name"), "input": req.get("input")}),
+                "always": bool(always_rule(req))}
+        fut = perm_waits[perm["id"]] = asyncio.get_running_loop().create_future()
+        speaking[thread_id]["perm"] = perm
+        await broadcast(t="perm", run_id=run_id, thread_id=thread_id, perm=perm)
+        try:
+            return await fut
+        finally:
+            perm_waits.pop(perm["id"], None)
+            if thread_id in speaking:
+                speaking[thread_id]["perm"] = None
+            await broadcast(t="perm", run_id=run_id, thread_id=thread_id, perm=None)
+
     def on_proc(p):
         procs.setdefault(run_id, set()).add(p)
         jobs.assign(run_id, p.pid)  # so Stop also gets whatever the agent leaves running
 
-    speaking[thread_id] = {"role": role, "since": time.time(), "tool": None}
+    speaking[thread_id] = {"role": role, "since": time.time(), "tool": None, "perm": None}
     await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=True,
                     since=speaking[thread_id]["since"])
     try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
         return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, model=run[f"{role}_model"],
                               mcp=json.loads(run["mcp_servers"] or "[]"), on_text=on_text, on_delta=on_delta, on_tool=on_tool,
-                              on_proc=on_proc, env=env)
+                              on_proc=on_proc, env=env, on_permission=on_permission if role == "executor" else None)
     finally:
         speaking.pop(thread_id, None)
         procs[run_id] = {p for p in procs.get(run_id, ()) if p.returncode is None}
@@ -301,6 +321,14 @@ async def planner_step(run_id, thread, pending):
     return status
 
 
+def executor_resume(run):
+    """The Executor's session while its prompt cache is still warm, else None (fresh session)."""
+    last = db.one("SELECT max(created_at) AS t FROM messages WHERE run_id=? AND role='executor'", run["id"])["t"]
+    if not run["executor_session"] or not last:
+        return None
+    return run["executor_session"] if time.time() - datetime.fromisoformat(last).timestamp() < EXECUTOR_WARM_SECS else None
+
+
 async def executor_step(run_id, thread, instruction):
     """Returns False if a usage limit cut it off: the round isn't counted or committed, and Resume reruns it."""
     run = db.get_run(run_id)
@@ -313,9 +341,7 @@ async def executor_step(run_id, thread, instruction):
                     f"[--tail N]; logs are in .sgc/logs/<name>.log. Run each helper exactly in that form as its own "
                     f"command from the workspace (round and token are already set): an env-var prefix, cd, && or ; "
                     f"gets it blocked]")
-    # fresh session every round: the Planner's instruction is self-contained, and resuming made each round
-    # re-read every earlier round (chessy executor: 900k tokens of context by round 10)
-    res = await agent_turn(run_id, thread["id"], "executor", instruction,
+    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=executor_resume(run),
                            env={"SGC_ROUND": str(n), "SGC_RUN_TOKEN": run_token(run_id),
                                 "SGC_SVC_URL": f"http://127.0.0.1:{PORT}/svc"})
     if res["session_id"]:
@@ -640,6 +666,23 @@ async def set_mcp(run_id: int, body: Mcp):
     if unknown := set(body.servers) - set(mcp_available(run["workspace"])):
         raise HTTPException(400, f"no MCP server named {', '.join(sorted(unknown))[:200]}")
     await set_run(run_id, mcp_servers=json.dumps(sorted(set(body.servers))) if body.servers else None)
+    return {"ok": True}
+
+
+class Permission(BaseModel):
+    id: str
+    decision: str
+
+
+@app.post("/api/runs/{run_id}/permission")  # before the catch-all /{action} route
+async def answer_permission(run_id: int, body: Permission):
+    need_run(run_id)
+    if body.decision not in ("allow", "always", "deny"):
+        raise HTTPException(400, "decision must be allow, always or deny")
+    fut = perm_waits.get(body.id)
+    if not fut or fut.done():
+        raise HTTPException(409, "That request is no longer waiting")
+    fut.set_result(body.decision)
     return {"ok": True}
 
 
