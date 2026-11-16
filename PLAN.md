@@ -124,6 +124,7 @@
 - [x] Three mixes: Mission+Lanes, Mission+Terminal, Lanes+Terminal
 - [x] Mix of all three (terminal panes + control rail + lanes)
 - [x] All-three page with T/M/L intensity dials (1-3) and 6 presets; light/dark toggle on every mockup
+- [x] Terminal level 2.5 + "Hacker 2.5" preset (Hacker kept)
 - [ ] Pick a direction (or a mix) from the mockups
 - [ ] Rebuild frontend/index.html in the chosen direction, all current features kept
 

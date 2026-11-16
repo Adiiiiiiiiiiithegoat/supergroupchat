@@ -16,6 +16,9 @@
 body { font: 12.5px/1.55 var(--mono); background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
 body.t1 { --r: 10px; font: 14px/1.5 var(--sans); } body.t2 { --r: 4px; font-size: 13px; }
 body.t2 .blk p, body.t2 .prompt input { font: 14px/1.5 var(--sans); }
+/* t2.5 ("t25"): t3 chrome, but message text in sans, slight rounding and a tint per speaker */
+body.t25 { --r: 3px; } body.t25 .blk p, body.t25 .prompt input { font: 13.5px/1.5 var(--sans); }
+body.t25 .blk { background: color-mix(in srgb, var(--c) 5%, var(--pane)); }
 button { font: inherit; background: none; color: var(--dim); border: 1px solid var(--line); padding: 1px 8px; cursor: pointer; border-radius: var(--r); }
 button:hover { color: var(--text); border-color: var(--dim); }
 body.t1 button { color: var(--text); background: var(--bg); padding: 5px 12px; border-radius: 8px; }
@@ -23,7 +26,7 @@ body.t1 button { color: var(--text); background: var(--bg); padding: 5px 12px; b
 code { color: var(--ok); font-family: var(--mono); font-size: .92em; }
 .sp { flex: 1; }
 /* dial visibility */
-body:not(.t1) .only-t1, body.t1 .not-t1, body:not(.t3) .only-t3,
+body:not(.t1) .only-t1, body.t1 .not-t1, body:not(.t3):not(.t25) .only-t3,
 body:not(.m3) .only-m3, body.m3 .not-m3, body:not(.m1) .only-m1, body.m1 .not-m1, body.m2 .hide-m2 { display: none !important; }
 /* run tabs + t1 top bar */
 .tabs { display: flex; border-bottom: 1px solid var(--line); background: var(--pane); overflow-x: auto; flex: none; }
@@ -92,7 +95,7 @@ body.t1 .prompt input { border: 1px solid var(--line); border-radius: 8px; paddi
 /* control rail */
 .rail .body { display: flex; flex-direction: column; gap: 16px; }
 .sec h3 { margin: 0 0 5px; font-size: 11.5px; color: var(--accent); font-weight: 700; }
-body.t3 .sec h3::before { content: '┌─ '; color: var(--line); } body.t3 .sec h3::after { content: ' ─'; color: var(--line); }
+body.t3 .sec h3::before, body.t25 .sec h3::before { content: '┌─ '; color: var(--line); } body.t3 .sec h3::after, body.t25 .sec h3::after { content: ' ─'; color: var(--line); }
 body.t1 .sec h3 { color: var(--dim); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
 .track { letter-spacing: 3px; font-size: 15px; } .track .d { color: var(--ok); } .track .n { color: var(--accent); animation: b 1s steps(1) infinite; } .track .e { color: var(--line); }
 .tg { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; } .tg i { height: 18px; border-radius: 3px; background: var(--line); }
@@ -125,7 +128,7 @@ body.t1 .br div { border: 1px solid var(--line); border-radius: 8px; padding: 6p
 #mixer { background: rgb(24 24 27 / .92); color: #fff; border: 1px solid rgb(128 128 128 / .45); border-radius: 12px; backdrop-filter: blur(6px); }
 #mixer[open] { padding: 0 10px 10px; } #mixer[open] summary { border: 0; background: none; padding: 8px 0; }
 #mixer summary { list-style: none; } #mixer summary::-webkit-details-marker { display: none; }
-#mixer .dial { display: grid; grid-template-columns: 74px repeat(3, 30px); gap: 4px; align-items: center; margin-top: 6px; }
+#mixer .dial { display: grid; grid-template-columns: 74px repeat(4, 30px); gap: 4px; align-items: center; margin-top: 6px; }
 #mixer .dial button { padding: 3px 0; border-radius: 6px; background: #333; } #mixer .dial button[aria-pressed=true] { background: #61AFEF; color: #0E1013; border-color: #61AFEF; }
 #mixer .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; max-width: 200px; } #mixer .presets button { padding: 3px 8px; font-weight: 500; background: #333; }
 .mtabs, .rnd { display: none; }
@@ -171,7 +174,7 @@ body.t1 .br div { border: 1px solid var(--line); border-radius: 8px; padding: 6p
 <script>
 const $ = id => document.getElementById(id);
 const plain = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
-const PRESETS = { Hacker: [3, 3, 2], Cockpit: [1, 3, 2], Rally: [2, 1, 3], Console: [3, 2, 1], Balanced: [2, 2, 2], Calm: [1, 2, 3] };
+const PRESETS = { Hacker: [3, 3, 2], 'Hacker 2.5': [2.5, 3, 2], Cockpit: [1, 3, 2], Rally: [2, 1, 3], Console: [3, 2, 1], Balanced: [2, 2, 2], Calm: [1, 2, 3] };
 const q = new URLSearchParams(location.search);
 const S = { t: +q.get('t') || 3, m: +q.get('m') || 3, l: +q.get('l') || 2 };
 const glyph = { running: '●', paused: '‖', done: '✓', stopped: '■', discussing: '○' };
@@ -214,7 +217,7 @@ function renderChat() {
   $('chat').scrollTop = 1e6;
 }
 function apply() {
-  document.body.className = `t${S.t} m${S.m} l${S.l}`;
+  document.body.className = `t${String(S.t).replace('.', '')} m${S.m} l${S.l}`;
   $('msgIn').placeholder = S.t === 1 ? 'Message the Planner…' : 'message the planner, or :pause :branch 9 :stop';
   renderChat();
   const p = new URLSearchParams(location.search); p.set('t', S.t); p.set('m', S.m); p.set('l', S.l);
@@ -238,7 +241,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { $('pal').classList.
 addEventListener('DOMContentLoaded', () => {  // runs after theme.js has built the dock
   const mx = document.createElement('details'); mx.id = 'mixer';
   mx.innerHTML = '<summary></summary>' + [['t', 'Terminal'], ['m', 'Mission'], ['l', 'Lanes']].map(([k, n]) =>
-    `<div class="dial"><span>${n}</span>${[1, 2, 3].map(v => `<button data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div>`).join('') +
+    `<div class="dial"><span>${n}</span>${(k === 't' ? [1, 2, 2.5, 3] : [1, 2, 3]).map(v => `<button data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div>`).join('') +
     `<div class="presets">${Object.keys(PRESETS).map(n => `<button data-p="${n}">${n}</button>`).join('')}</div>`;
   mx.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
