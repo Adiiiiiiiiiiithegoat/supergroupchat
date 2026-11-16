@@ -297,6 +297,15 @@ body.terms-open #terms { display: flex; }
 .svc-log-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-log { flex: 1; min-height: 120px; overflow: auto; margin: 0 12px 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .svc-empty { color: var(--muted); font-size: 13.5px; padding: 6px 4px; }
+/* activity feed: what the agents say and do, in order, like the Claude Code terminal */
+.act { flex: 1; min-height: 120px; overflow: auto; margin: 0 12px 12px; padding: 0 4px 12px; font-size: 13.5px; }
+.act-head { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin: 16px 0 6px; display: flex; align-items: center; gap: 8px; }
+.act-text { position: relative; padding-left: 18px; margin: 8px 0; }
+.act-text::before { content: ''; position: absolute; left: 3px; top: .55em; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
+.act .md { font-family: var(--sans); font-size: 13.5px; line-height: 1.5; }
+.act details { color: var(--muted); font-size: 13px; padding-left: 18px; margin: 6px 0; }
+.act summary { cursor: pointer; min-height: 24px; }
+.act .tool-list li { white-space: pre-wrap; overflow-wrap: anywhere; }
 #tstate { flex: 1; font-size: 12.5px; color: var(--muted); }
 .top-meta { white-space: nowrap; }
 
@@ -410,7 +419,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
       <span class="spacer"></span>
       <span id="autoChip" hidden>Auto-resumes <b id="autoAt"></b><button id="cancelAuto">Cancel</button></span>
       <button id="primary" class="primary"></button>
-      <button class="ghost" id="termBtn" aria-label="Terminals" title="Terminals (services)"><svg><use href="#i-term"/></svg><span class="n" id="termCount" hidden></span></button>
+      <button class="ghost" id="termBtn" aria-label="Activity" title="Activity and services"><svg><use href="#i-term"/></svg><span class="n" id="termCount" hidden></span></button>
       <button class="ghost" id="modelBtn" popovertarget="modelMenu" aria-label="Choose models"><svg><use href="#i-chip"/></svg><span id="modelText"></span></button>
       <button class="ghost icon" id="moreBtn" popovertarget="runMenu" title="More" aria-label="Run actions"><svg><use href="#i-more"/></svg></button>
       <button class="ghost icon" id="acctBtn" popovertarget="acctMenu" title="Account" aria-label="Account menu"><svg><use href="#i-user"/></svg></button>
@@ -463,14 +472,15 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
     <div class="closed-note" id="bClosedNote" hidden>This side thread is closed. It stays here read-only.</div>
   </aside>
 
-  <aside id="terms" aria-label="Terminals">
+  <aside id="terms" aria-label="Activity">
     <div class="p-head">
-      <strong>Terminals</strong><span id="tstate"></span>
-      <button class="ghost icon" id="tClose" title="Close terminals" aria-label="Close terminals"><svg><use href="#i-x"/></svg></button>
+      <strong>Activity</strong><span id="tstate"></span>
+      <button class="ghost icon" id="tClose" title="Close activity" aria-label="Close activity"><svg><use href="#i-x"/></svg></button>
     </div>
     <div class="svc-list" id="svcList"></div>
     <div class="svc-log-head"><span id="logName"></span></div>
-    <pre class="svc-log" id="svcLog" tabindex="0" aria-label="Service log"></pre>
+    <div class="act" id="actFeed" tabindex="0" aria-label="Agent activity"><div id="actDone"></div><div id="actLive"></div></div>
+    <pre class="svc-log" id="svcLog" tabindex="0" aria-label="Service log" hidden></pre>
   </aside>
 </div>
 
@@ -1392,14 +1402,80 @@ function svcStatus(x) {
 function renderTermBtn() {
   const n = svcs.filter(x => x.status === 'running').length;
   $('termCount').hidden = !n; $('termCount').textContent = n;
-  $('termBtn').setAttribute('aria-label', `Terminals, ${n} running`);
+  $('termBtn').setAttribute('aria-label', `Activity, ${n} service${n === 1 ? '' : 's'} running`);
 }
+// consecutive tool calls fold into one line ("Read 3 files, ran 2 shell commands"); open it for the calls themselves
+const TOOL_KINDS = [[/^Read$/, 'read', 'file'], [/^(Grep|Glob)$/, 'searched for', 'pattern'], [/^(Bash|PowerShell)$/, 'ran', 'shell command'],
+  [/^(Edit|Write|NotebookEdit)$/, 'edited', 'file'], [/^Web(Search|Fetch)$/, 'looked up', 'web page'], [/^(Agent|Task)$/, 'started', 'subagent'],
+  [/./, 'used', 'other tool']];
+function toolGroup(tools, open) {
+  const counts = new Map();
+  for (const t of tools) { const k = TOOL_KINDS.find(([re]) => re.test(t.split(':')[0])); counts.set(k, (counts.get(k) || 0) + 1); }
+  const text = [...counts].map(([[, verb, noun], n]) => `${verb} ${n} ${noun}${n === 1 ? '' : 's'}`).join(', ');
+  const ul = el('ul', 'tool-list');
+  for (const t of tools) ul.append(el('li', '', t));
+  const d = details([text[0].toUpperCase() + text.slice(1)], ul);
+  d.open = !!open;
+  return d;
+}
+function stepsEl(steps, live) {
+  const box = el('div');
+  let tools = [];
+  const flush = open => { if (tools.length) box.append(toolGroup(tools, open)); tools = []; };
+  for (const [kind, v] of steps) {
+    if (kind === 'tool') { tools.push(v); continue; }
+    flush();
+    const p = el('div', 'act-text md');
+    p.innerHTML = md(strip(v));
+    box.append(p);
+  }
+  flush(live);  // the calls being made right now show in full
+  return box;
+}
+const actShown = () => run && !svcSel && document.body.classList.contains('terms-open');
+function actScroll(fn, force) {
+  const f = $('actFeed'), atEnd = force || f.scrollHeight - f.scrollTop - f.clientHeight < 40;
+  fn();
+  if (atEnd) f.scrollTop = f.scrollHeight;
+}
+function renderActLive() {
+  if (!actShown()) return;
+  actScroll(() => {
+    const sp = speaking[run.main_thread], box = $('actLive');
+    box.replaceChildren();
+    if (sp) {
+      const head = el('div', 'act-head', `${NAMES[sp.role]} · working`), dots = el('span', 'typing-dots');
+      dots.innerHTML = '<i></i><i></i><i></i>';
+      head.append(dots);
+      box.append(head, stepsEl(sp.steps || [], true));
+    } else if (!$('actDone').children.length) box.append(el('p', 'svc-empty', 'Nothing yet. What the Planner and Executor say and do shows up here as it happens.'));
+  });
+}
+function renderActivity() {
+  if (!actShown()) return;
+  actScroll(() => {
+    const done = $('actDone');
+    done.replaceChildren();
+    // ponytail: rebuilt from the last 40 turns on each new message; render incrementally if that ever feels slow
+    const turns = msgs.filter(m => m.thread_id === run.main_thread && (m.meta.steps?.length || m.meta.tools?.length)).slice(-40);
+    for (const m of turns)
+      done.append(el('div', 'act-head', `${NAMES[m.role]}${m.meta.round ? ` · round ${m.meta.round}` : ''} · ${clock(m.created_at)}`),
+                  stepsEl(m.meta.steps?.length ? m.meta.steps : m.meta.tools.map(t => ['tool', t])));  // older messages: tools only
+    renderActLive();
+  }, true);
+}
+function showActivity() { svcSel = null; renderTerms(); renderActivity(); }
 function renderTerms() {
   renderTermBtn();
   if (!document.body.classList.contains('terms-open')) return;
   const list = $('svcList');
   list.replaceChildren();
-  if (!svcs.length) list.append(el('p', 'svc-empty', 'No services yet. The Executor starts dev servers, watchers and databases here with tools/svc.py, and they keep running between rounds.'));
+  const arow = el('div', 'svc-row' + (svcSel ? '' : ' sel')), apick = el('button', 'svc-pick');
+  apick.dataset.pick = '';
+  apick.setAttribute('aria-pressed', !svcSel);
+  apick.append(el('span', 'dot'), el('b', '', 'Agents'), el('span', 'st', 'what they are doing, live'));
+  arow.append(apick);
+  list.append(arow);
   for (const x of svcs) {
     const row = el('div', 'svc-row' + (x.name === svcSel ? ' sel' : ''));
     const pick = el('button', 'svc-pick');
@@ -1414,10 +1490,11 @@ function renderTerms() {
     row.append(pick, rs, st);
     list.append(row);
   }
-  $('tstate').textContent = svcs.length ? `${svcs.filter(x => x.status === 'running').length} running` : '';
-  $('logName').textContent = svcSel ? `${svcSel}.log · last 300 lines, live` : svcs.length ? 'Pick a service to see its log' : '';
+  const n = svcs.filter(x => x.status === 'running').length;
+  $('tstate').textContent = svcs.length ? `${n} service${n === 1 ? '' : 's'} running` : '';
+  $('logName').textContent = svcSel ? `${svcSel}.log · last 300 lines, live` : svcs.length ? 'Pick a service above to see its log instead' : '';
   if (!svcSel) $('svcLog').textContent = '';
-  $('svcLog').hidden = !svcSel;
+  $('svcLog').hidden = !svcSel; $('actFeed').hidden = !!svcSel;
 }
 async function showLog(name) {
   svcSel = name;
@@ -1431,8 +1508,7 @@ function openTerms() {
   closePanel(); closeDrawer();
   document.body.classList.add('terms-open');
   renderTerms();
-  const first = svcs.find(x => x.status === 'running') || svcs[0];
-  if (!svcSel && first) showLog(first.name); else if (svcSel) showLog(svcSel);
+  if (svcSel) showLog(svcSel); else renderActivity();
 }
 function closeTerms() { document.body.classList.remove('terms-open'); }
 function onSvcEvent(ev) {
@@ -1451,7 +1527,7 @@ $('termBtn').onclick = () => document.body.classList.contains('terms-open') ? cl
 $('tClose').onclick = closeTerms;
 $('svcList').addEventListener('click', async e => {
   const pick = e.target.closest('[data-pick]'), act = e.target.closest('[data-act]');
-  if (pick) return showLog(pick.dataset.pick);
+  if (pick) return pick.dataset.pick ? showLog(pick.dataset.pick) : showActivity();
   if (!act) return;
   if (act.dataset.act === 'stop' && !await confirmBox(`Stop ${act.dataset.name}?`, 'The process and everything it started are killed. Start brings it back with the same command.', 'Stop')) return;
   act.disabled = true;
@@ -1520,16 +1596,17 @@ function onEvent(ev) {
     // an agent's own message comes after its typing-off (which drops the live card); anything else that lands
     // mid-turn (your message, a system note) goes above the live card instead of wiping what has streamed so far
     if (t) { appendMsg(t, ev.msg); if (live[tid]) t.append(live[tid].el); follow(t); }
+    if (tid === run.main_thread) renderActivity();
     renderWaiting(); renderComposer();
   } else if (ev.t === 'thread') {
     upsertThread(ev.thread);
   } else if (ev.t === 'typing') {
     if (ev.on) {
-      speaking[tid] = {role: ev.role, since: ev.since ?? Date.now() / 1000, tool: null};
+      speaking[tid] = {role: ev.role, since: ev.since ?? Date.now() / 1000, tool: null, steps: []};
       const l = liveCard(tid);
       if (l) follow(timelineFor(tid));
     } else { delete speaking[tid]; dropLive(tid); }
-    renderHeader(); renderWorking(); renderWaiting(); renderComposer(); renderBranchState();
+    renderHeader(); renderWorking(); renderWaiting(); renderComposer(); renderBranchState(); renderActLive();
   } else if (ev.t === 'perm') {
     if (speaking[tid]) speaking[tid].perm = ev.perm;
     if (ev.perm) liveCard(tid);
@@ -1537,6 +1614,10 @@ function onEvent(ev) {
     renderWorking();
   } else if (ev.t === 'live' || ev.t === 'live_delta' || ev.t === 'live_tool') {
     if (!speaking[tid]) speaking[tid] = {role: ev.role, since: Date.now() / 1000, tool: null};
+    if (ev.t !== 'live_delta') {
+      (speaking[tid].steps ??= []).push(ev.t === 'live' ? ['text', ev.text] : ['tool', ev.tool]);
+      if (tid === run.main_thread) renderActLive();
+    }
     const l = liveCard(tid);
     if (ev.t === 'live_tool') { speaking[tid].tool = ev.tool; renderWorking(); }
     if (!l) return;

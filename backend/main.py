@@ -177,6 +177,7 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
     run = db.get_run(run_id)
 
     async def on_text(text):
+        steps.append(["text", text])
         await broadcast(t="live", run_id=run_id, thread_id=thread_id, role=role, text=text)
 
     async def on_delta(text):
@@ -184,6 +185,7 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
 
     async def on_tool(summary):
         speaking[thread_id]["tool"] = summary
+        steps.append(["tool", summary])
         await broadcast(t="live_tool", run_id=run_id, thread_id=thread_id, role=role, tool=summary)
 
     async def on_permission(req):
@@ -206,7 +208,8 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
         procs.setdefault(run_id, set()).add(p)
         jobs.assign(run_id, p.pid)  # so Stop also gets whatever the agent leaves running
 
-    speaking[thread_id] = {"role": role, "since": time.time(), "tool": None, "perm": None}
+    steps = []  # what it said and did, in order: the Activity panel's feed, live and (in the message's meta) afterwards
+    speaking[thread_id] = {"role": role, "since": time.time(), "tool": None, "perm": None, "steps": steps}
     await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=True,
                     since=speaking[thread_id]["since"])
     try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
@@ -216,6 +219,8 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
                                  on_permission=on_permission if role == "executor" else None, **turn_settings(run, role))
         if res.get("session_id"):
             touched[res["session_id"]] = time.time()
+        # the closing text block is the message itself; don't store it twice
+        res["steps"] = steps[:-1] if steps and steps[-1] == ["text", res["text"]] else steps
         return res
     finally:
         speaking.pop(thread_id, None)
@@ -396,7 +401,7 @@ async def planner_step(run_id, thread, pending):
         return "ERROR"
     status = parse_status(res["text"])
     await post(run_id, thread["id"], "planner", res["text"],
-               {"status": status, "tools": res["tools"], "model": res["model"], "usage": res.get("usage"),
+               {"status": status, "tools": res["tools"], "steps": res["steps"], "model": res["model"], "usage": res.get("usage"),
                 "seen": pending[-1]["id"]})
     return status
 
@@ -439,7 +444,8 @@ async def executor_step(run_id, thread, instruction, fresh=False):
     new = sorted(f for f in os.listdir(shots) if att_path(ws, "screenshots", f)
                  and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
-               {"round": n, "diffstat": diffstat, "tools": res["tools"], "is_error": res["is_error"], "model": res["model"],
+               {"round": n, "diffstat": diffstat, "tools": res["tools"], "steps": res["steps"], "is_error": res["is_error"],
+                "model": res["model"],
                 "usage": res.get("usage"), "new_session": resume is None,
                 "attachments": [att_meta("screenshots", f) for f in new]})
     return True

@@ -63,7 +63,7 @@ The workspace can be any folder. If it isn't a git repo yet, the backend runs `g
 - **Visual review:** the Executor screenshots the app it's building (desktop and phone widths) and the Planner
   looks at the screenshots before it calls UI work done.
 - **Planner web research** (WebSearch and WebFetch), with source URLs cited.
-- **Terminals:** long-running dev servers and watchers that persist across rounds, with live logs in the UI.
+- **Activity and services:** a live feed of each agent's notes and tool calls; long-running dev servers and watchers that persist across rounds, with live logs in the UI.
 - **Executor permissions:** *Allow everything* (bypass) or *Ask first*, where each tool call outside the
   allowlist shows up in the chat as Allow / Always allow / Deny.
 - **Token savings:** sessions are resumed only while the prompt cache is warm, keep-alive pings keep them warm,
@@ -112,8 +112,9 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
   editable note to the main chat. A closed thread reopens read-only from the chip under its message.
 - **Model menu** (the chip in the header): Planner and Executor models, Executor permission mode, and MCP servers
   for the Executor.
-- **Terminals** (the terminal button, with a count of running services): the services, their status, and a live
-  log.
+- **Activity** (the terminal button, with a count of running services): a live feed of what the agents say and do,
+  in order, with tool calls folded into lines like "Read 3 files, ran 2 shell commands" (open one for the calls).
+  The services are listed above it; pick one to see its live log instead.
 - **Keyboard:** `/` focuses the composer, `Esc` closes the side thread, `Alt+↑/↓` switches runs.
 - The tab title and icon show `● Needs you` when the Planner is waiting for you, and a short chime plays.
 

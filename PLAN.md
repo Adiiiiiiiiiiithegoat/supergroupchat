@@ -115,7 +115,7 @@
 - [x] Messages sent while the Planner is mid-reply are no longer skipped
 
 ## Later
-- [ ] Live activity view: Executor tool calls with their output, terminal-style
+- [ ] Activity feed: show tool output too, and token-by-token text
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)
 - [ ] Run export: transcript + end-of-run summary in <workspace>/.sgc/
 - [ ] Project notes file read by every new run (memory across runs)
@@ -129,3 +129,8 @@
 - [x] ALLOW_LOCAL checks the Host header (DNS rebinding); leftover per-turn MCP configs removed at startup
 - [x] Side-thread turn failures are reported in the thread; start-hidden shows a box on any startup error
 - [x] Round commits run off the event loop; indexes on messages; reconnect keeps the side thread open
+
+## Activity feed
+- [x] Side panel shows what the agents say and do, live and in order (tool calls grouped, terminal-style)
+- [x] Steps kept in each message's meta, so past turns and a reloaded page show them too
+- [x] Service logs still one click away in the same panel; browser-checked at 1440 and 390

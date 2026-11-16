@@ -439,6 +439,27 @@ async def test_message_sent_mid_reply_is_not_lost():
     assert "Aditya: also this" in prompts[1] and "Aditya: first" not in prompts[1]
 
 
+async def test_activity_steps_kept_in_order():
+    r, t = new_run()
+    await main.post(r, t, "aditya", "hi")
+
+    async def turn(role, prompt, cwd, **kw):
+        await kw["on_text"]("Looking at the code.")
+        await kw["on_tool"]("Read: a.py")
+        assert main.speaking[t]["steps"] == [["text", "Looking at the code."], ["tool", "Read: a.py"]]  # live, for a reload
+        await kw["on_text"]("All good.\nSTATUS: NEED_ADITYA")
+        return {"session_id": None, "tools": ["Read: a.py"], "is_error": False, "limited": None, "model_error": False,
+                "model": None, "text": "All good.\nSTATUS: NEED_ADITYA"}
+
+    main.run_turn = turn
+    try:
+        await main.drive(r)
+    finally:
+        main.run_turn = fake_turn
+    last = db.one("SELECT * FROM messages WHERE run_id=? AND role='planner'", r)
+    assert last["meta"]["steps"] == [["text", "Looking at the code."], ["tool", "Read: a.py"]]  # final text not doubled
+
+
 async def run_all():
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
