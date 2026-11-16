@@ -118,6 +118,11 @@
 - [x] Planner rollover at PLANNER_ROLLOVER_TOKENS (120k): handoff notes, then a fresh session
 - [ ] Watch one real run through a rollover and a cold start; check the notes the Planner writes
 
+## UI redesign
+- [x] 8 static mockups with fake data in mockups/ (open mockups/index.html)
+- [ ] Pick a direction (or a mix) from the mockups
+- [ ] Rebuild frontend/index.html in the chosen direction, all current features kept
+
 ## Later
 - [ ] Activity feed: show tool output too, and token-by-token text
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)

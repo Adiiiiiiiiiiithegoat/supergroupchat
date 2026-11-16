@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI Mockups</title>
+<style>
+body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: #F4F3EF; color: #1A1A18; }
+main { max-width: 1240px; margin: 0 auto; padding: 32px 16px 60px; }
+h1 { margin: 0 0 4px; } .lead { color: #6A6862; margin: 0 0 28px; }
+.card { display: grid; grid-template-columns: 1fr 180px; gap: 16px; background: #fff; border: 1px solid #E3E1DA; border-radius: 14px; padding: 16px; margin-bottom: 20px; }
+.card h2 { margin: 0; font-size: 19px; } .card p { margin: 4px 0 12px; color: #55534D; }
+.card a { color: inherit; } .card img { width: 100%; border: 1px solid #E3E1DA; border-radius: 8px; display: block; }
+.info { grid-column: 1 / -1; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.info a.open { margin-left: auto; background: #1A1A18; color: #fff; padding: 6px 14px; border-radius: 99px; text-decoration: none; font-weight: 600; font-size: 14px; }
+@media (max-width: 700px) { .card { grid-template-columns: 1fr 110px; } }
+</style></head><body><main>
+<h1>supergroupchat · UI mockups</h1>
+<p class="lead">Static, fake data, nothing is wired up. The same run is shown in all eight. Click a screenshot or “Open” to try the live page (side threads, folds and sheets are clickable).</p>
+<div id="list"></div>
+</main>
+<script>
+const D = [
+  ['1-mission-control', 'Mission Control', 'Three columns. Right rail is always on: round tracker, context meters, live activity, services, side threads.'],
+  ['2-two-lanes', 'Two Lanes', 'Planner on the left, Executor on the right, one row per round. Your messages span the middle.'],
+  ['3-round-cards', 'Round Cards', 'Discussion as chat, then each round folds into one line: gist, diff, status. The live round stays open.'],
+  ['4-terminal', 'Terminal / TUI', 'tmux-style panes, status line, keyboard shortcuts and a :command palette (Ctrl+K; press b for a side thread).'],
+  ['5-slack-style', 'Slack-style', 'Runs are channels, side threads are “replies” threads, agents have presence. Activity/Services are tabs.'],
+  ['6-messages', 'Messages (mobile-first)', 'Bubbles, swipe a message to branch, controls in a pull-up sheet (tap the grab handle).'],
+  ['7-git-graph', 'Git Graph', 'A commit graph runs down the chat: rounds are commits, side threads fork off and merge back as notes.'],
+  ['8-lab-notebook', 'Lab Notebook', 'Editorial document. Tool calls and diffs in the margin, side threads as margin comments, controls in a floating dock.'],
+];
+document.getElementById('list').innerHTML = D.map(([f, t, d], i) => `<section class="card">
+  <div class="info"><h2>${i + 1}. ${t}</h2><span style="color:#6A6862">${d}</span><a class="open" href="${f}.html">Open</a></div>
+  <a href="${f}.html"><img src="shots/${f}-desktop.png" alt="${t}, desktop" loading="lazy"></a>
+  <a href="${f}.html"><img src="shots/${f}-phone.png" alt="${t}, phone" loading="lazy"></a></section>`).join('');
+</script>
+</body></html>

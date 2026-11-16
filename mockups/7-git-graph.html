@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7 · Git Graph</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+:root { --bg:#FCFCFD; --raised:#FFFFFF; --line:#E4E7EC; --text:#101828; --muted:#667085; --main:#344054; --b1:#DD2590; --b2:#F79009;
+  --planner:#6941C6; --executor:#039855; --me:#1570EF; --ok:#039855; --bad:#D92D20; --code:#F2F4F7; }
+* { box-sizing: border-box; } html, body { margin: 0; height: 100%; }
+body { font: 14px/1.5 "IBM Plex Sans", system-ui, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+button { font: inherit; border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.primary { background: var(--main); border-color: var(--main); color: #fff; font-weight: 600; }
+code, .mono { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 12.5px; } code { background: var(--code); padding: 0 4px; border-radius: 4px; }
+.top { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.top .br { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; background: var(--code); border-radius: 6px; padding: 3px 8px; }
+.sp { flex: 1; } .muted { color: var(--muted); font-size: 12.5px; }
+.wrap { flex: 1; display: grid; grid-template-columns: 210px 1fr 330px; min-height: 0; }
+.runs { border-right: 1px solid var(--line); padding: 12px 8px; overflow-y: auto; }
+.runs div { padding: 7px 10px; border-radius: 6px; font-size: 13.5px; } .runs div.on { background: var(--code); font-weight: 600; }
+.runs small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.feed { overflow-y: auto; padding: 14px 0 30px; }
+.row { display: grid; grid-template-columns: 64px 1fr; min-height: 34px; }
+.g { position: relative; }
+.g .l { position: absolute; top: 0; bottom: 0; width: 2px; }
+.g .l0 { left: 20px; background: var(--main); } .g .l1 { left: 44px; background: var(--c1, var(--b1)); }
+.g .n { position: absolute; top: 14px; width: 12px; height: 12px; border-radius: 50%; background: var(--raised); border: 2.5px solid var(--nc); transform: translate(-5px, 0); }
+.g .n.c { width: 16px; height: 16px; top: 12px; transform: translate(-7px, 0); background: var(--nc); box-shadow: 0 0 0 3px var(--bg); cursor: pointer; }
+.g .n.live { animation: p 1.2s infinite; } @keyframes p { 50% { box-shadow: 0 0 0 6px rgb(3 152 85 / .2); } }
+.g svg { position: absolute; inset: 0; width: 64px; height: 100%; overflow: visible; }
+.c-text { padding: 8px 20px 8px 0; max-width: 760px; }
+.who { font-size: 12.5px; font-weight: 600; color: var(--rc); } .who span { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.c-text p { margin: 2px 0 0; }
+.aditya { --rc: var(--me); --nc: var(--me); } .planner { --rc: var(--planner); --nc: var(--planner); } .executor { --rc: var(--executor); --nc: var(--executor); } .system { --nc: var(--main); }
+.commit { display: inline-flex; gap: 10px; align-items: center; margin-top: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 12.5px; cursor: pointer; }
+.commit:hover { border-color: var(--main); } .add { color: var(--ok); } .del { color: var(--bad); }
+.tools { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.st { font: 600 11px "IBM Plex Mono", monospace; color: var(--planner); }
+.side .c-text { background: color-mix(in srgb, var(--c1) 7%, transparent); border-radius: 8px; padding: 6px 12px; margin: 3px 20px 3px 0; }
+.fork .c-text, .merge .c-text { font-size: 12.5px; color: var(--c1); font-weight: 600; padding-top: 14px; }
+.typing::after { content: '▍'; animation: p2 1s infinite; } @keyframes p2 { 50% { opacity: 0; } }
+.composer { display: flex; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--line); background: var(--raised); }
+.composer input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font: inherit; }
+.detail { border-left: 1px solid var(--line); background: var(--raised); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.detail h3 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.files div { display: grid; grid-template-columns: 1fr auto; font: 12.5px "IBM Plex Mono", monospace; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.bars { display: inline-flex; gap: 1px; margin-left: 6px; } .bars i { width: 7px; height: 7px; background: var(--ok); } .bars i.d { background: var(--bad); } .bars i.e { background: var(--line); }
+.legend div { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 3px 0; } .legend i { width: 14px; height: 3px; border-radius: 2px; }
+.mid { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+@media (max-width: 980px) { .wrap { grid-template-columns: 1fr; } .runs, .detail { display: none; } .hide-sm { display: none; } }
+</style></head><body>
+<div class="top"><b style="white-space:nowrap">recipe-box</b><span class="br hide-sm">⑂ main · 2 side threads</span><span class="muted hide-sm">D:\Projects\recipe-box</span><span class="sp"></span>
+  <span class="muted">round 4/15 · running</span><button class="hide-sm">Opus / Sonnet ▾</button><button>Activity</button><button class="primary">Pause</button><button>⋯</button></div>
+<div class="wrap">
+  <nav class="runs" id="runs"></nav>
+  <div class="mid"><div class="feed" id="feed"></div>
+    <div class="composer"><button>📎</button><input placeholder="Message the Planner on main…"><button class="primary">Send</button></div></div>
+  <aside class="detail">
+    <div><h3>Selected commit</h3><div style="margin-top:6px"><code>a3f9c21</code> <b>sgc: round 2</b><div class="muted">14:16 · Executor · Sonnet 5.5 · cache writes 12k</div></div></div>
+    <div class="files"><h3 style="margin-bottom:6px">5 files · +238 −9</h3>
+      <div>backend/importer.py<span><span class="add">+121</span><span class="bars"><i></i><i></i><i></i><i></i><i></i></span></span></div>
+      <div>tests/fixtures/bbc.html<span><span class="add">+64</span><span class="bars"><i></i><i></i><i></i><i class="e"></i><i class="e"></i></span></span></div>
+      <div>tests/test_importer.py<span><span class="add">+44</span><span class="bars"><i></i><i></i><i class="e"></i><i class="e"></i><i class="e"></i></span></span></div>
+      <div>backend/main.py<span><span class="add">+6</span> <span class="del">−8</span><span class="bars"><i></i><i class="d"></i><i class="e"></i><i class="e"></i><i class="e"></i></span></span></div>
+      <div>requirements.txt<span><span class="add">+3</span> <span class="del">−1</span><span class="bars"><i></i><i class="e"></i><i class="e"></i><i class="e"></i><i class="e"></i></span></span></div></div>
+    <div class="legend"><h3 style="margin-bottom:4px">Lanes</h3><div><i style="background:var(--main)"></i>main · Planner ⇄ Executor</div><div><i style="background:var(--b1)"></i>“Why JSON-LD?” · merged as note</div><div><i style="background:var(--b2)"></i>“1/8 for grams?” · open</div></div>
+    <div><h3>Live</h3><div class="mono" style="margin-top:6px">✓ Read backend/main.py<br>✓ Write frontend/index.html<br>✓ Edit tests/test_qty.py<br><span style="color:var(--executor)">⟳ Bash pytest -q</span></div></div>
+    <div><h3>Services</h3><div style="margin-top:6px;font-size:13px">🟢 uvicorn <code>:8000</code> · ⚪ pytest --watch</div></div>
+  </aside>
+</div>
+<script src="data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+$('runs').innerHTML = '<button style="width:100%;margin-bottom:8px">+ New run</button>' + RUNS.map((r, i) => `<div class="${i ? '' : 'on'}">${r.name}<small>${r.sub}</small></div>`).join('');
+const hashes = { 6: '7c1e0b4', 8: 'a3f9c21', 10: '5d82e9f' };
+let lane1 = null; // colour of the active side lane, if any
+const g = (node, extra = '') => `<div class="g">${'<i class="l l0"></i>'}${lane1 ? `<i class="l l1" style="--c1:${lane1}"></i>` : ''}${extra}${node}</div>`;
+let h = '';
+for (const m of MSGS) {
+  const commit = m.diff;
+  h += `<div class="row ${m.role}">${g(`<i class="n ${commit ? 'c' : ''} ${m.live ? 'live' : ''}" style="left:20px"></i>`)}<div class="c-text">
+    ${m.role === 'system' ? `<span class="muted">— ${m.text} —</span>` : `<div class="who">${NAMES[m.role]}<span>${m.time}${m.round ? ' · R' + m.round : ''}</span></div>
+    <div class="${m.live ? 'typing' : ''}">${md(m.text)}</div>
+    ${m.tools ? `<div class="tools">${m.tools.map(t => t[0]).join(' · ')}</div>` : ''}
+    ${commit ? `<span class="commit"><code>${hashes[m.id]}</code> sgc: round ${m.round} <span>${m.diff.files} files <span class="add">+${m.diff.add}</span> <span class="del">−${m.diff.del}</span></span><span class="muted">cache ${m.cache}</span></span>` : ''}
+    ${m.status ? `<div class="st">STATUS: ${m.status}</div>` : ''}`}</div></div>`;
+  if (m.branch) {
+    const b = BRANCHES[m.branch], c = m.branch === 1 ? 'var(--b1)' : 'var(--b2)';
+    h += `<div class="row fork" style="--c1:${c}">${g('', `<svg viewBox="0 0 64 34" preserveAspectRatio="none"><path d="M21 0 C21 20, 45 14, 45 34" stroke="${c}" stroke-width="2" fill="none"/></svg>`)}<div class="c-text">⑂ side thread · forked Planner</div></div>`;
+    lane1 = c;
+    for (const s of b.msgs) h += `<div class="row side ${s.role}" style="--c1:${c}">${g(`<i class="n" style="left:44px"></i>`)}<div class="c-text"><div class="who">${NAMES[s.role]}</div>${md(s.text)}</div></div>`;
+    if (b.status === 'closed') {
+      lane1 = null;
+      h += `<div class="row merge" style="--c1:${c}">${g('', `<svg viewBox="0 0 64 34" preserveAspectRatio="none"><path d="M45 0 C45 20, 21 14, 21 30" stroke="${c}" stroke-width="2" fill="none"/></svg>`)}<div class="c-text">↩ note merged into main: “${b.note}”</div></div>`;
+    } else h += `<div class="row side" style="--c1:${c}">${g('')}<div class="c-text" style="background:none;padding:0 0 4px"><button style="font-size:12.5px">Continue thread</button> <button style="font-size:12.5px">Discard</button> <button style="font-size:12.5px">Merge note →</button></div></div>`;
+  }
+}
+$('feed').innerHTML = h;
+$('feed').scrollTop = 1e6;
+</script>
+</body></html>
