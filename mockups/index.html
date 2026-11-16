@@ -14,22 +14,20 @@ h1 { margin: 0 0 4px; } .lead { color: #6A6862; margin: 0 0 28px; }
 @media (max-width: 700px) { .card { grid-template-columns: 1fr 110px; } }
 </style></head><body><main>
 <h1>supergroupchat · UI mockups</h1>
-<p class="lead">Static, fake data, nothing is wired up. The same run is shown in all eight. Click a screenshot or “Open” to try the live page (side threads, folds and sheets are clickable).</p>
+<p class="lead">Static, fake data, nothing is wired up. The same run is shown in all six. Click a screenshot or “Open” to try the live page (side threads, folds and sheets are clickable).</p>
 <div id="list"></div>
 </main>
 <script>
 const D = [
   ['1-mission-control', 'Mission Control', 'Three columns. Right rail is always on: round tracker, context meters, live activity, services, side threads.'],
   ['2-two-lanes', 'Two Lanes', 'Planner on the left, Executor on the right, one row per round. Your messages span the middle.'],
-  ['3-round-cards', 'Round Cards', 'Discussion as chat, then each round folds into one line: gist, diff, status. The live round stays open.'],
   ['4-terminal', 'Terminal / TUI', 'tmux-style panes, status line, keyboard shortcuts and a :command palette (Ctrl+K; press b for a side thread).'],
-  ['5-slack-style', 'Slack-style', 'Runs are channels, side threads are “replies” threads, agents have presence. Activity/Services are tabs.'],
-  ['6-messages', 'Messages (mobile-first)', 'Bubbles, swipe a message to branch, controls in a pull-up sheet (tap the grab handle).'],
-  ['7-git-graph', 'Git Graph', 'A commit graph runs down the chat: rounds are commits, side threads fork off and merge back as notes.'],
-  ['8-lab-notebook', 'Lab Notebook', 'Editorial document. Tool calls and diffs in the margin, side threads as margin comments, controls in a floating dock.'],
+  ['mix-1-2-mission-lanes', 'Mix: Mission Control + Two Lanes', 'Mission Control frame (runs, right rail) with the chat split into Planner/Executor lanes. Click a card for its side thread.'],
+  ['mix-1-4-mission-terminal', 'Mix: Mission Control + Terminal', 'Three tmux panes: runs, chat, control rail with ASCII round tracker and meters. Ctrl+K palette, b opens a thread.'],
+  ['mix-2-4-lanes-terminal', 'Mix: Two Lanes + Terminal', 'Terminal look, chat in two lanes with a round spine. Status drawer at the bottom (click ▴ status), Ctrl+K palette.'],
 ];
 document.getElementById('list').innerHTML = D.map(([f, t, d], i) => `<section class="card">
-  <div class="info"><h2>${i + 1}. ${t}</h2><span style="color:#6A6862">${d}</span><a class="open" href="${f}.html">Open</a></div>
+  <div class="info"><h2>${t}</h2><span style="color:#6A6862">${d}</span><a class="open" href="${f}.html">Open</a></div>
   <a href="${f}.html"><img src="shots/${f}-desktop.png" alt="${t}, desktop" loading="lazy"></a>
   <a href="${f}.html"><img src="shots/${f}-phone.png" alt="${t}, phone" loading="lazy"></a></section>`).join('');
 </script>

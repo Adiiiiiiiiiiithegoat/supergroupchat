@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mix · Mission Control + Two Lanes</title>
+<style>
+:root { --bg:#F4F5F7; --panel:#FFFFFF; --line:#E3E5EA; --text:#16181D; --muted:#6A707C; --accent:#2F6FEB; --accent-soft:#E6EEFD;
+  --planner:#7A4FD6; --planner-bg:#F5F1FD; --executor:#0F8A6A; --executor-bg:#EEF8F4; --aditya:#2F6FEB; --ok:#0F8A6A; --warn:#C27A12; --bad:#C2412D; --code:#F0F2F5; }
+* { box-sizing: border-box; } html, body { height: 100%; margin: 0; }
+body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+button { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+code { font: 12px ui-monospace, Consolas, monospace; background: var(--code); padding: 1px 4px; border-radius: 4px; }
+.app { display: grid; grid-template-columns: 220px 1fr 320px; height: 100%; }
+/* runs */
+.runs { background: #1B1E25; color: #D7DAE0; display: flex; flex-direction: column; padding: 14px 10px; gap: 4px; }
+.runs h1 { font-size: 15px; margin: 0 6px 12px; color: #fff; }
+.runs .new { background: #2A2F3A; color: #fff; border-color: #2A2F3A; margin-bottom: 10px; }
+.run { display: grid; grid-template-columns: 10px 1fr; gap: 2px 9px; padding: 8px; border-radius: 8px; align-items: center; }
+.run.active { background: #2A2F3A; } .run small { grid-column: 2; color: #8D93A0; font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #8D93A0; }
+.running { background: #3DD68C; box-shadow: 0 0 0 3px rgb(61 214 140 / .2); } .paused { background: #F0B44C; } .done { background: #5B8DEF; } .stopped { background: #EF6B5B; }
+.runs .foot { margin-top: auto; color: #8D93A0; font-size: 12px; padding: 6px; }
+/* center */
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; }
+.top { display: flex; align-items: center; gap: 10px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.top .name { font-weight: 700; font-size: 16px; white-space: nowrap; } .top .path { color: var(--muted); font-size: 12px; }
+.spacer { flex: 1; }
+.chip { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 600; white-space: nowrap; }
+.legend { display: grid; grid-template-columns: 1fr 44px 1fr; padding: 8px 18px; font: 700 11px system-ui; letter-spacing: .08em; text-transform: uppercase; background: var(--panel); border-bottom: 1px solid var(--line); }
+.legend .p { color: var(--planner); } .legend .e { color: var(--executor); text-align: right; }
+.feed { flex: 1; overflow-y: auto; padding: 6px 18px 20px; }
+.row { display: grid; grid-template-columns: 1fr 44px 1fr; align-items: start; }
+.spine { display: flex; flex-direction: column; align-items: center; align-self: stretch; }
+.spine b { font-size: 10.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 1px 6px; margin-top: 14px; z-index: 1; }
+.spine::after { content: ''; flex: 1; width: 2px; background: var(--line); margin-top: -2px; }
+.card { border-radius: 8px; padding: 9px 12px; margin: 8px 0; cursor: pointer; border: 1px solid var(--line); border-left: 3px solid var(--c); background: var(--bg2); }
+.card p { margin: 3px 0 0; }
+.planner { --c: var(--planner); --bg2: var(--planner-bg); } .executor { --c: var(--executor); --bg2: var(--executor-bg); } .aditya { --c: var(--aditya); --bg2: var(--panel); }
+.who { display: flex; gap: 6px; font-size: 11.5px; color: var(--muted); } .who b { color: var(--c); }
+.tools { font: 11.5px ui-monospace, Consolas, monospace; color: var(--muted); margin-top: 5px; }
+.meta { display: flex; gap: 8px; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
+.add { color: var(--ok); } .del { color: var(--bad); }
+.status { font: 600 10.5px ui-monospace, monospace; color: var(--planner); margin-top: 5px; }
+.me { display: flex; justify-content: center; } .me .card { max-width: 520px; }
+.sys { text-align: center; color: var(--muted); font-size: 12px; margin: 10px 0; }
+.live { box-shadow: 0 0 0 3px rgb(15 138 106 / .18); } .typing::after { content: ' ▍'; animation: b 1s infinite; } @keyframes b { 50% { opacity: 0; } }
+.composer { padding: 12px 18px; background: var(--panel); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.composer input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font: inherit; min-width: 0; }
+/* rail */
+.rail { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 18px; position: relative; }
+.rail h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; }
+.track { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; }
+.track i { height: 22px; border-radius: 4px; background: var(--code); }
+.track i.ok { background: var(--ok); } .track i.now { background: var(--accent); animation: b 1.4s infinite; }
+.rounds { margin-top: 10px; display: grid; gap: 4px; font-size: 12.5px; }
+.rounds div { display: flex; gap: 8px; } .rounds span:first-child { width: 22px; color: var(--muted); }
+.meter { display: grid; grid-template-columns: 64px 1fr 40px; gap: 6px; align-items: center; font-size: 12.5px; margin-bottom: 6px; }
+.bar { height: 6px; background: var(--code); border-radius: 3px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--c); }
+.act { font: 12px/1.6 ui-monospace, Consolas, monospace; } .act .a-run { color: var(--accent); }
+.svc { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; }
+.branches div { font-size: 12.5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; cursor: pointer; }
+.overlay { position: absolute; inset: 0; background: var(--panel); padding: 14px 16px; display: none; flex-direction: column; gap: 10px; }
+.overlay.open { display: flex; } .overlay blockquote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--planner); background: var(--code); font-size: 12.5px; }
+.overlay .row2 { display: flex; gap: 6px; margin-top: auto; flex-wrap: wrap; }
+.tabs { display: none; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; } .runs { display: none; }
+  .rail { display: none; position: fixed; inset: 104px 0 0 0; z-index: 2; } body.rail-open .rail { display: flex; }
+  .tabs { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; }
+  .tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .top .path, .hide-sm, .legend, .spine, .row .empty { display: none; } .feed { padding: 6px 12px; }
+  .row { grid-template-columns: 1fr; } .lane-p .card { margin-right: 28px; } .lane-e .card { margin-left: 28px; } .lane-e { padding-top: 0 !important; }
+  .rnd { display: block !important; }
+}
+.rnd { display: none; text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); margin-top: 12px; }
+</style></head><body>
+<div class="app">
+  <nav class="runs" id="runs"></nav>
+  <main class="center">
+    <div class="top">
+      <div><div class="name">recipe-box</div><div class="path">D:\Projects\recipe-box</div></div>
+      <span class="chip">● Round 4/15</span>
+      <div class="spacer"></div>
+      <button class="hide-sm">Opus / Sonnet ▾</button><button>Pause</button><button>⋯</button>
+    </div>
+    <div class="tabs"><button aria-pressed="true" onclick="tab(0,this)">Chat</button><button aria-pressed="false" onclick="tab(1,this)">Status</button></div>
+    <div class="legend"><span class="p">Planner</span><span></span><span class="e">Executor</span></div>
+    <div class="feed" id="feed"></div>
+    <form class="composer" onsubmit="return false"><button type="button">📎</button><input placeholder="Message the Planner…"><button class="primary">Send</button></form>
+  </main>
+  <aside class="rail" id="rail">
+    <section><h2>Rounds</h2><div class="track" id="track"></div><div class="rounds" id="rlist"></div></section>
+    <section><h2>Context &amp; cache</h2><div id="meters"></div></section>
+    <section><h2>Live · Executor</h2><div class="act" id="act"></div></section>
+    <section><h2>Services</h2><div id="svcs"></div></section>
+    <section class="branches"><h2>Side threads</h2><div id="br"></div></section>
+    <div class="overlay" id="ov"></div>
+  </aside>
+</div>
+<script src="data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+$('runs').innerHTML = '<h1>supergroupchat</h1><button class="new">+ New run</button>' +
+  RUNS.map((r, i) => `<div class="run ${i ? '' : 'active'}"><span class="dot ${r.status}"></span><b>${r.name}</b><small>${r.sub}</small></div>`).join('') +
+  '<div class="foot">Archived (3) ▸</div>';
+const card = m => `<div class="card ${m.role} ${m.live ? 'live' : ''}" onclick="openBr(${m.branch || 2})">
+  <div class="who"><b>${NAMES[m.role]}</b><span>${m.time}</span>${m.branch ? '<span>· 💬</span>' : ''}</div>
+  <div class="${m.live ? 'typing' : ''}">${md(m.text)}</div>
+  ${m.tools ? `<div class="tools">▸ ${m.tools.length} tools: ${m.tools.map(t => t[0]).join(', ')}</div>` : ''}
+  ${m.diff ? `<div class="meta"><span>${m.diff.files} files</span><span class="add">+${m.diff.add}</span><span class="del">−${m.diff.del}</span><span>cache ${m.cache}</span></div>` : ''}
+  ${m.status ? `<div class="status">STATUS: ${m.status}</div>` : ''}</div>`;
+$('feed').innerHTML = laneRows().map(r =>
+  r.kind === 'aditya' ? `<div class="me">${card(r.m)}</div>` :
+  r.kind === 'system' ? `<div class="sys">— ${r.m.text} —</div>` :
+  r.kind === 'plan' ? `<div class="row"><div class="lane-p">${card(r.m)}</div><div class="spine"><b>plan</b></div><div class="empty"></div></div>` :
+  `<div class="rnd">ROUND ${r.m.round}</div><div class="row"><div class="lane-p">${card(r.m)}</div><div class="spine"><b>R${r.m.round}</b></div><div class="lane-e" style="padding-top:34px">${r.e ? card(r.e) : ''}</div></div>`).join('');
+$('track').innerHTML = Array.from({ length: 15 }, (_, i) => `<i class="${i < 3 ? 'ok' : i === 3 ? 'now' : ''}" title="Round ${i + 1}"></i>`).join('');
+$('rlist').innerHTML = MSGS.filter(m => m.role === 'executor').map(m => `<div><span>R${m.round}</span><span>${m.diff ? `${m.diff.files} files <span class="add">+${m.diff.add}</span> <span class="del">−${m.diff.del}</span>` : '<i>in progress…</i>'}</span></div>`).join('');
+$('meters').innerHTML = [['Planner', 64, 'var(--planner)'], ['Executor', 41, 'var(--executor)']].map(([n, v, c]) =>
+  `<div class="meter" style="--c:${c}"><span>${n}</span><div class="bar"><i style="width:${v / 1.2}%"></i></div><span>${v}k</span></div>`).join('') +
+  '<div style="font-size:12px;color:var(--muted)">Cache writes: Planner 210k · Executor 96k · rollover at 120k</div>';
+$('act').innerHTML = ACTIVITY.map(a => `<div class="${a[2] === 'done' ? '' : 'a-run'}">${a[2] === 'done' ? '✓' : '⟳'} ${a[0]} ${a[1]}</div>`).join('');
+$('svcs').innerHTML = SERVICES.map(s => `<div class="svc"><span class="dot ${s.status === 'running' ? 'running' : 'stopped'}"></span>${s.name}${s.port ? ` <code>:${s.port}</code>` : ''}<span class="spacer"></span><button>Logs</button></div>`).join('');
+$('br').innerHTML = Object.entries(BRANCHES).map(([k, b]) => `<div onclick="openBr(${k})">${b.status === 'open' ? '🟢' : '⚪'} “${b.msgs[0].text}”</div>`).join('');
+function openBr(k) {
+  const b = BRANCHES[k];
+  $('ov').innerHTML = `<div style="display:flex"><b>Side thread</b><span class="spacer"></span><button onclick="$('ov').classList.remove('open')">✕</button></div>
+    <blockquote>${esc(b.quote)}</blockquote>${b.msgs.map(m => `<div class="card ${m.role}" style="cursor:default"><div class="who"><b>${NAMES[m.role]}</b></div>${md(m.text)}</div>`).join('')}
+    <div class="row2"><input style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px" placeholder="Ask in this thread…"><button>Close (discard)</button><button class="primary">Close &amp; send note</button></div>`;
+  $('ov').classList.add('open');
+  if (innerWidth <= 900) tab(1, document.querySelectorAll('.tabs button')[1]);
+}
+function tab(i, btn) { document.body.classList.toggle('rail-open', !!i); document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b === btn)); }
+$('feed').scrollTop = 1e6;
+</script>
+</body></html>

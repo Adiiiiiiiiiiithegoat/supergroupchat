@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mix · Two Lanes + Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg:#0E1013; --pane:#14171C; --line:#2A2F38; --text:#D6DAE1; --dim:#7B8494; --me:#E5C07B; --planner:#C678DD; --executor:#56B6C2; --ok:#98C379; --bad:#E06C75; --accent:#61AFEF; }
+* { box-sizing: border-box; } html, body { margin: 0; height: 100%; }
+body { font: 13px/1.55 "JetBrains Mono", Consolas, monospace; background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+button { font: inherit; background: none; color: var(--dim); border: 1px solid var(--line); padding: 1px 8px; cursor: pointer; }
+button:hover { color: var(--text); border-color: var(--dim); }
+code { color: var(--ok); }
+.tabs { display: flex; border-bottom: 1px solid var(--line); background: var(--pane); overflow-x: auto; }
+.tabs span { padding: 5px 14px; border-right: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.tabs span.on { color: var(--text); background: var(--bg); box-shadow: inset 0 2px 0 var(--accent); }
+.tabs .r { margin-left: auto; border: 0; border-left: 1px solid var(--line); }
+.legend { display: grid; grid-template-columns: 1fr 56px 1fr; padding: 4px 18px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 11.5px; }
+.legend .p { color: var(--planner); } .legend .e { color: var(--executor); text-align: right; } .legend .m { color: var(--dim); text-align: center; }
+.scroll { flex: 1; overflow-y: auto; padding: 4px 18px 16px; }
+.row { display: grid; grid-template-columns: 1fr 56px 1fr; align-items: start; }
+.spine { align-self: stretch; display: flex; flex-direction: column; align-items: center; color: var(--dim); }
+.spine b { color: var(--accent); margin-top: 10px; } .spine::after { content: ''; flex: 1; border-left: 1px dashed var(--line); margin-top: 2px; }
+.blk { margin: 10px 0; border: 1px solid var(--line); border-top: 2px solid var(--c); background: var(--pane); cursor: pointer; }
+.blk:hover { border-color: var(--dim); border-top-color: var(--c); }
+.blk .h { display: flex; gap: 8px; padding: 3px 10px; color: var(--dim); font-size: 11.5px; border-bottom: 1px solid var(--line); }
+.blk .h b { color: var(--c); }
+.blk .b { padding: 6px 10px; } .blk p { margin: 0 0 4px; white-space: pre-wrap; }
+.planner { --c: var(--planner); } .executor { --c: var(--executor); } .aditya { --c: var(--me); }
+.tool { color: var(--dim); } .tool::before { content: '⎿ '; } .add { color: var(--ok); } .del { color: var(--bad); }
+.status { color: var(--planner); font-weight: 700; }
+.me { display: flex; justify-content: center; } .me .blk { max-width: 560px; width: 100%; }
+.sys { text-align: center; color: var(--dim); margin: 12px 0; }
+.live { border-color: var(--executor); box-shadow: 0 0 0 1px var(--executor); }
+.cur::after { content: '█'; animation: b 1s steps(1) infinite; color: var(--executor); } @keyframes b { 50% { opacity: 0; } }
+.drawer { border-top: 1px solid var(--line); background: var(--pane); }
+.drawer summary { list-style: none; cursor: pointer; padding: 4px 18px; color: var(--dim); display: flex; gap: 16px; white-space: nowrap; overflow: hidden; }
+.drawer summary::-webkit-details-marker { display: none; } .drawer summary b { color: var(--accent); }
+.drawer .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid var(--line); height: 170px; }
+.drawer .grid > div { padding: 8px 14px; border-right: 1px solid var(--line); overflow-y: auto; }
+.drawer h4 { margin: 0 0 4px; color: var(--accent); font-size: 11.5px; }
+.on { color: var(--ok); } .off { color: var(--bad); }
+.meter { white-space: pre; } .meter .f { color: var(--c); } .meter .e { color: var(--line); }
+.prompt { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding: 8px 18px; }
+.prompt span { color: var(--me); white-space: nowrap; } .prompt input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: none; }
+.bar { display: flex; background: var(--accent); color: #0E1013; font-weight: 700; white-space: nowrap; overflow-x: auto; }
+.bar span { padding: 2px 10px; } .bar span:nth-child(2n) { background: #4B8FCB; } .bar .sp { flex: 1; background: none !important; }
+.side { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--bg); border-left: 1px solid var(--accent); display: none; flex-direction: column; z-index: 4; }
+.side.open { display: flex; } .side .t { padding: 5px 14px; border-bottom: 1px solid var(--line); background: var(--pane); display: flex; gap: 8px; color: var(--dim); } .side .t b { color: var(--accent); }
+.palette { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); width: min(520px, 92vw); background: var(--pane); border: 1px solid var(--accent); box-shadow: 0 20px 60px #000; display: none; z-index: 5; }
+.palette.open { display: block; } .palette input { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; padding: 10px 12px; outline: none; }
+.palette div { padding: 5px 12px; color: var(--dim); } .palette div.sel { background: #1E2430; color: var(--text); } .palette div i { float: right; font-style: normal; }
+.rnd { display: none; color: var(--accent); text-align: center; margin-top: 10px; }
+@media (max-width: 760px) {
+  .legend, .spine, .row .empty { display: none; } .row { grid-template-columns: 1fr; } .rnd { display: block; }
+  .lane-p .blk { margin-right: 24px; } .lane-e .blk { margin-left: 24px; } .lane-e { padding-top: 0 !important; }
+  .scroll { padding: 4px 10px 12px; } body { font-size: 12.5px; } .drawer .grid { grid-template-columns: 1fr; height: 220px; }
+}
+</style></head><body>
+<div class="tabs" id="tabs"></div>
+<div class="legend"><span class="p">◆ planner · opus-5.5</span><span class="m">round</span><span class="e">sonnet-5.5 · executor ◆</span></div>
+<div class="scroll" id="sc"></div>
+<details class="drawer"><summary><b>▴ status</b><span>⟳ Bash pytest -q</span><span><span class="on">●</span> uvicorn :8000</span><span>⑂ 1 open thread</span></summary>
+  <div class="grid">
+    <div><h4>live · executor r4</h4><div id="act"></div></div>
+    <div><h4>services</h4><div id="svc"></div></div>
+    <div><h4>context · cache</h4><div id="meters"></div></div>
+  </div></details>
+<div class="prompt"><span>aditya ❯</span><input placeholder="message the planner, or :pause :branch 9 :stop"><button onclick="pal()">⌘K</button></div>
+<div class="bar"><span>● RUNNING</span><span>round 4/15</span><span>■■■▣□□□□□□□□□□□</span><span>allow-all</span><span class="sp"></span><span>p 64k · e 41k</span><span>14:24</span></div>
+<aside class="side" id="side"></aside>
+<div class="palette" id="pal"><input value=":"><div class="sel">:pause <i>after this step</i></div><div>:stop <i>kill now</i></div><div>:branch &lt;msg&gt; <i>side thread</i></div><div>:model planner opus <i>switch</i></div><div>:perm ask <i>ask before tools</i></div><div>:status <i>toggle drawer</i></div><div>:new · :archive · :rename · :delete</div></div>
+<script src="data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const plain = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+$('tabs').innerHTML = RUNS.map((r, i) => `<span class="${i ? '' : 'on'}">${i + 1}:${r.name}${r.status === 'running' ? '*' : r.status === 'paused' ? '‖' : ''}</span>`).join('') + '<span class="r">+ new</span>';
+const blk = m => `<div class="blk ${m.role} ${m.live ? 'live' : ''}" onclick="openBr(${m.branch || 2})">
+  <div class="h"><b>${NAMES[m.role].toLowerCase()}</b><span>${m.time}</span><span style="opacity:.6">#${m.id}</span>${m.branch ? '<span>⑂</span>' : ''}</div>
+  <div class="b"><p class="${m.live ? 'cur' : ''}">${plain(m.text)}</p>
+  ${m.tools ? m.tools.map(t => `<div class="tool">${t[0]}(${t[1]})</div>`).join('') : ''}
+  ${m.diff ? `<div class="tool">${m.diff.files} files <span class="add">+${m.diff.add}</span> <span class="del">−${m.diff.del}</span> · cache ${m.cache}</div>` : ''}
+  ${m.status ? `<div class="status">STATUS: ${m.status}</div>` : ''}</div></div>`;
+$('sc').innerHTML = laneRows().map(r =>
+  r.kind === 'aditya' ? `<div class="me">${blk(r.m)}</div>` :
+  r.kind === 'system' ? `<div class="sys">──── ${r.m.text} ────</div>` :
+  r.kind === 'plan' ? `<div class="row"><div class="lane-p">${blk(r.m)}</div><div class="spine"><b>··</b></div><div class="empty"></div></div>` :
+  `<div class="rnd">── r${r.m.round} ──</div><div class="row"><div class="lane-p">${blk(r.m)}</div><div class="spine"><b>r${r.m.round}</b></div><div class="lane-e" style="padding-top:36px">${r.e ? blk(r.e) : ''}</div></div>`).join('');
+$('act').innerHTML = ACTIVITY.map(a => `<div>${a[2] === 'done' ? '<span class="on">✓</span>' : '<span style="color:var(--accent)">⟳</span>'} ${a[0]} ${a[1]}</div>`).join('');
+$('svc').innerHTML = SERVICES.map(s => `<div><span class="${s.status === 'running' ? 'on' : 'off'}">●</span> ${s.name}${s.port ? ' :' + s.port : ''} <button>logs</button></div>`).join('') + '<div style="color:var(--dim);margin-top:6px">INFO: GET /api/recipes 200</div>';
+const meter = (n, v, c) => { const f = Math.round(v / 120 * 14); return `<div class="meter" style="--c:${c}">${n.padEnd(9)}<span class="f">${'█'.repeat(f)}</span><span class="e">${'░'.repeat(14 - f)}</span> ${v}k</div>`; };
+$('meters').innerHTML = meter('planner', 64, 'var(--planner)') + meter('executor', 41, 'var(--executor)') + '<div style="color:var(--dim)">cache writes 210k · 96k</div>';
+function openBr(k) {
+  const b = BRANCHES[k];
+  $('side').innerHTML = `<div class="t"><b>⑂ branch #${b.from}</b> forked planner<span style="flex:1"></span><button onclick="$('side').classList.remove('open')">esc</button></div>
+    <div class="scroll"><div style="color:var(--dim);margin:10px 0">&gt; ${esc(b.quote)}</div>${b.msgs.map(m => `<div class="blk ${m.role}" style="cursor:default"><div class="h"><b>${m.role}</b></div><div class="b"><p>${plain(m.text)}</p></div></div>`).join('')}
+    ${b.note ? `<div style="color:var(--ok)">↩ note sent: ${b.note}</div>` : ''}</div>
+    <div class="prompt"><span>branch ❯</span><input placeholder="ask… :close  :close-note &lt;text&gt;"></div>`;
+  $('side').classList.add('open');
+}
+$('sc').scrollTop = 1e6;
+function pal() { $('pal').classList.toggle('open'); }
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('pal').classList.remove('open'); $('side').classList.remove('open'); } if (e.ctrlKey && e.key === 'k') { e.preventDefault(); pal(); } });
+</script>
+</body></html>

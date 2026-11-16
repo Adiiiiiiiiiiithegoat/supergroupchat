@@ -64,4 +64,15 @@ const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&g
 // backticks → <code>, blank line → paragraph. Enough markdown for a mockup.
 const md = s => esc(s).split('\n\n').map(p => `<p>${p.replace(/`([^`]+)`/g, '<code>$1</code>')}</p>`).join('');
 const NAMES = { aditya: 'Aditya', planner: 'Planner', executor: 'Executor', system: 'System' };
+// rows for the lane layouts: Aditya/system rows span both lanes, each round pairs Planner (left) with Executor (right)
+function laneRows() {
+  const rows = [];
+  for (let i = 0; i < MSGS.length; i++) {
+    const m = MSGS[i], e = MSGS[i + 1]?.role === 'executor' ? MSGS[i + 1] : null;
+    if (m.role === 'aditya' || m.role === 'system') rows.push({ kind: m.role, m });
+    else if (!m.round) rows.push({ kind: 'plan', m });
+    else { rows.push({ kind: 'round', m, e }); if (e) i++; }
+  }
+  return rows;
+}
 const rounds = () => [...new Set(MSGS.filter(m => m.round).map(m => m.round))];
