@@ -119,14 +119,17 @@
 - [ ] Watch one real run through a rollover and a cold start; check the notes the Planner writes
 
 ## UI redesign 2: terminal look
-- [x] 8 static mockups with fake data; final one is mockups/index.html
+- [x] 8 static mockups with fake data (in git history)
 - [x] Shortlist: Mission Control, Two Lanes, Terminal; other 5 deleted
 - [x] Three mixes: Mission+Lanes, Mission+Terminal, Lanes+Terminal
 - [x] Mix of all three (terminal panes + control rail + lanes)
 - [x] All-three page with T/M/L intensity dials (1-3) and 6 presets; light/dark toggle on every mockup
 - [x] Terminal level 2.5 + "Hacker 2.5" preset (Hacker kept)
 - [x] Final pick: Hacker (terminal 3 centre, mission control 3, two lanes) with the right rail at terminal 2; other mockups deleted (history: 250aea4)
-- [ ] Rebuild frontend/index.html in the chosen direction, all current features kept
+- [x] Rebuild frontend/index.html in the chosen direction, all current features kept
+- [x] Control rail: round tracker + per-round diffs, context/cache meters, live agent, services, side threads
+- [x] Command palette (Ctrl+K) wired to real actions; status bar buttons for models and permissions
+- [x] Browser check of every button against an isolated test instance (desktop + 390px); mockups/ removed
 
 ## Later
 - [ ] Activity feed: show tool output too, and token-by-token text

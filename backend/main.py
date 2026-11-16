@@ -672,7 +672,8 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return {"max_rounds": MAX_ROUNDS, "default_workspace": DEFAULT_WORKSPACE, "warning": startup_warning}
+    return {"max_rounds": MAX_ROUNDS, "default_workspace": DEFAULT_WORKSPACE, "warning": startup_warning,
+            "planner_rollover_tokens": PLANNER_ROLLOVER_TOKENS}
 
 
 @app.get("/api/runs")

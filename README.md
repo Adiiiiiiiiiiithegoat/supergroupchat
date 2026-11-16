@@ -70,8 +70,8 @@ The workspace can be any folder. If it isn't a git repo yet, the backend runs `g
   context compacts at 200k, and the Planner can give the Executor a clean session for unrelated work.
 - **Usage limits:** when a limit is hit the run pauses, then resumes on its own a minute after the reset.
 - **Remote access** over a Cloudflare Tunnel, behind a password + TOTP login. The layout works on phones.
-- **Light and dark themes**, with WCAG AA contrast in both. Keyboard shortcuts, and a tab badge when the
-  Planner needs you.
+- **Terminal-style UI** in light and dark, with WCAG AA contrast in both. A command palette (Ctrl+K), keyboard
+  shortcuts, and a tab badge when the Planner needs you.
 
 ## Requirements
 
@@ -104,18 +104,26 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 ## Using it
 
 - **New run:** pick a folder (or a recent one), describe what you want, then click **Start building**.
-- The header's main button follows the run state: **Start building**, **Pause** or **Resume**. Stop, Rename,
-  Archive and Delete are in the ⋯ menu. Delete removes the run from the app and never touches the workspace.
-- **Side thread:** hover a message (on a phone, long-press it or tap **Ask**) and choose **Ask about this**.
-  Nothing is created until you send the first question. Agree on a change there and it goes to the main
-  Planner automatically ("Sent to the main Planner" shows in the thread). When you close it you can discard it or send an
-  editable note to the main chat. A closed thread reopens read-only from the chip under its message.
-- **Model menu** (the chip in the header): Planner and Executor models, Executor permission mode, and MCP servers
-  for the Executor.
-- **Activity** (the terminal button, with a count of running services): a live feed of what the agents say and do,
-  in order, with tool calls folded into lines like "Read 3 files, ran 2 shell commands" (open one for the calls).
-  The services are listed above it; pick one to see its live log instead.
-- **Keyboard:** `/` focuses the composer, `Esc` closes the side thread, `Alt+↑/↓` switches runs.
+- **Layout:** runs on the left, the chat in the middle, a control rail on the right. In the chat the Planner's
+  messages sit in the left lane and each Executor reply sits beside the instruction it answers, in the right lane,
+  with the round number between them. Your messages and system notes span both lanes. Below 1100px the runs list
+  becomes a drawer (≡); on a phone, chat and control are two tabs.
+- The header's main button follows the run state: **start building**, **pause** or **resume**. Stop, rename,
+  archive and delete are in the ⋯ menu (and the command palette). Delete removes the run from the app and never
+  touches the workspace.
+- **Side thread:** hover a message (on a phone, long-press it or tap **ask**) and choose **ask**. It opens over the
+  control rail. Nothing is created until you send the first question. Agree on a change there and it goes to the
+  main Planner automatically ("Sent to the main Planner" shows in the thread). When you close it you can discard it
+  or send an editable note to the main chat. A closed thread reopens read-only from the chip under its message or
+  the rail's side-thread list.
+- **Control rail:** the round tracker with each round's diff (click one to jump to it), each agent's context and
+  cache use, what the agent is doing right now, the services with logs / restart / stop, and the side threads.
+  **full activity** opens the whole feed: what the agents say and do, in order, with tool calls folded into lines
+  like "read 3 files, ran 2 shell commands" (open one for the calls).
+- **Status bar** (bottom): run state and round; click the models to change them, MCP servers too, or the
+  permission mode (`allow-all` / `ask-first`) to switch it.
+- **Keyboard:** `Ctrl+K` opens the command palette (every action, plus "go to <run>" and themes), `/` focuses
+  the composer, `Esc` closes the side thread or activity, `Alt+↑/↓` switches runs.
 - The tab title and icon show `● Needs you` when the Planner is waiting for you, and a short chime plays.
 
 ## Configuration
