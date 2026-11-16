@@ -111,7 +111,8 @@
 - [x] Executor does cloud setup itself (vercel, neonctl, curl allowed; Aditya only logs in)
 - [x] Strip ANSI colour codes from service logs
 - [x] Round cap pauses instead of ending the run; each Resume grants MAX_ROUNDS more
-- [ ] Side threads: re-state 'side thread, run state' every turn, no STATUS line, 'Send to main' button
+- [x] Side threads: changes agreed there go to the main Planner (FOR MAIN:) for the next instruction
+- [x] Messages sent while the Planner is mid-reply are no longer skipped
 
 ## Later
 - [ ] Live activity view: Executor tool calls with their output, terminal-style

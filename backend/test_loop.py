@@ -412,6 +412,33 @@ async def test_round_cap_pauses_and_resume_grants_more():
     assert not script and db.get_run(r)["round"] == main.MAX_ROUNDS + 1 and db.get_run(r)["status"] == "done"
 
 
+async def test_side_thread_changes_reach_the_next_instruction():
+    r, t = new_run()
+    p = await main.post(r, t, "planner", "plan\nSTATUS: NEED_ADITYA", {"status": "NEED_ADITYA"})
+    b = await main.branch(r, main.Branch(message_id=p["id"]))
+    script[:] = [("planner", {"text": "Sounds good.\n\n**FOR MAIN:** Make the board dark green."}),
+                 ("planner", {"text": "Noted.\nSTATUS: NEED_ADITYA"})]  # the main Planner acknowledging it
+    prompts.clear()
+    main.busy_threads.add(b["id"])
+    await main.branch_turn(r, b, "make the board dark green")
+    assert "Nothing you write here reaches the Executor" in prompts[0] and "Main loop: discussing" in prompts[0]
+    if r in main.drivers:
+        await main.drivers[r]
+    assert not script and "Fold this into the Executor's next instruction:\n\nMake the board dark green." in prompts[1]
+    script[:] = [("planner", {"text": "Just an answer."})]  # no FOR MAIN: nothing forwarded
+    await main.branch_turn(r, {**b, "planner_session": "s"}, "why?")
+    assert roles(r).count("aditya") == 1
+
+
+async def test_message_sent_mid_reply_is_not_lost():
+    r, t = new_run()
+    await main.post(r, t, "aditya", "first")
+    late = lambda cwd, kw: db.add_message(r, t, "aditya", "also this", None)  # lands while the Planner is writing
+    await drive_with(r, ("planner", {"text": "a\nSTATUS: NEED_ADITYA", "side_effect": late}),
+                     ("planner", {"text": "b\nSTATUS: NEED_ADITYA"}), loop=False)
+    assert "Aditya: also this" in prompts[1] and "Aditya: first" not in prompts[1]
+
+
 async def run_all():
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

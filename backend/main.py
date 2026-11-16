@@ -288,8 +288,10 @@ async def keep_warm():
 
 def pending_for_planner(run_id, thread_id):
     """Main-thread messages the planner hasn't seen yet: everything to it since its last reply."""
-    last = db.one("SELECT max(id) AS id FROM messages WHERE thread_id=? AND role='planner'", thread_id)["id"] or 0
-    msgs = db.all_("SELECT * FROM messages WHERE thread_id=? AND id>? ORDER BY id", thread_id, last)
+    last = db.one("SELECT * FROM messages WHERE thread_id=? AND role='planner' ORDER BY id DESC LIMIT 1", thread_id)
+    # "seen" = the newest input that reply was given; anything posted while it was being written is still pending
+    seen = last["meta"].get("seen", last["id"]) if last else 0
+    msgs = db.all_("SELECT * FROM messages WHERE thread_id=? AND id>? ORDER BY id", thread_id, seen)
     return [m for m in msgs if m["role"] in ("aditya", "executor") or m["meta"].get("to_planner")]
 
 
@@ -394,7 +396,8 @@ async def planner_step(run_id, thread, pending):
         return "ERROR"
     status = parse_status(res["text"])
     await post(run_id, thread["id"], "planner", res["text"],
-               {"status": status, "tools": res["tools"], "model": res["model"], "usage": res.get("usage")})
+               {"status": status, "tools": res["tools"], "model": res["model"], "usage": res.get("usage"),
+                "seen": pending[-1]["id"]})
     return status
 
 
@@ -791,16 +794,33 @@ async def set_models(run_id: int, body: Models):
     return {"ok": True}
 
 
+FOR_MAIN = re.compile(r"^[ \t>*_]*FOR MAIN[*_]*:[*_]*[ \t]*", re.M | re.I)
+
+
+def branch_note(run):
+    # every turn, not just the first: a forked Planner otherwise drifts back to acting as the main loop
+    return (f"[Side thread, away from the main thread. Main loop: {run['status']}, round {run['round']}. "
+            f"Nothing you write here reaches the Executor by itself. When Aditya agrees on changes to the build, "
+            f"end your reply with a line `FOR MAIN:` followed by those changes in full; they are passed to the main "
+            f"Planner, which folds them into the Executor's next instruction. Only add it for newly agreed changes. "
+            f"No STATUS line needed here.]\n\n")
+
+
+def for_main(text):
+    """The agreed changes after the last `FOR MAIN:` line of a side-thread reply, or None."""
+    parts = FOR_MAIN.split(text)
+    return (parts[-1].strip() or None) if len(parts) > 1 else None
+
+
 async def branch_turn(run_id, thread, text):
     try:
+        run = db.get_run(run_id)
         prompt, resume, fork = f"Aditya: {text}", thread["planner_session"], False
         if not resume:  # first turn: fork the main planner so the side thread doesn't pollute it
             parent = db.one("SELECT * FROM messages WHERE id=?", thread["parent_message_id"])
-            resume, fork = db.get_run(run_id)["planner_session"], True
-            prompt = (f"[Side thread. Aditya clicked this {parent['role']} message to ask about it. This is a "
-                      f"side conversation: answer him, do not instruct the Executor. Still end with a STATUS "
-                      f"line.]\n\n> {parent['content'][:4000]}\n\n{prompt}")
-        res = await agent_turn(run_id, thread["id"], "planner", prompt, resume=resume, fork=fork)
+            resume, fork = run["planner_session"], True
+            prompt = f"Aditya clicked this {parent['role']} message to ask about it:\n\n> {parent['content'][:4000]}\n\n{prompt}"
+        res = await agent_turn(run_id, thread["id"], "planner", branch_note(run) + prompt, resume=resume, fork=fork)
         if res["session_id"]:
             db.conn.execute("UPDATE threads SET planner_session=? WHERE id=?", (res["session_id"], thread["id"]))
         if res["model_error"]:
@@ -809,6 +829,11 @@ async def branch_turn(run_id, thread, text):
             await post_limit(run_id, thread["id"], "Planner", res)
         else:
             await post(run_id, thread["id"], "planner", res["text"], {"tools": res["tools"], "model": res["model"]})
+            if changes := for_main(res["text"]):
+                await post(run_id, db.main_thread(run_id)["id"], "aditya",
+                           f"(agreed in a side thread) Fold this into the Executor's next instruction:\n\n{changes}")
+                kick(run_id)  # a running loop takes it with the next review; a paused Planner acknowledges it now
+                await post(run_id, thread["id"], "system", "Sent to the main Planner for the next instruction.")
     finally:
         busy_threads.discard(thread["id"])
 

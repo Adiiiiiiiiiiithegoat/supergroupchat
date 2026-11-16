@@ -49,7 +49,8 @@ login. No Anthropic API key is involved.
 4. **Pause / Stop / Resume.** Pause waits for the current step to finish. Stop kills everything right away.
    While a run is paused, your messages go to the Planner, which can change its next instruction.
 5. **Side threads.** Ask about any message without adding to the main conversation. The Planner session is
-   forked (`--resume … --fork-session`), and when you close the thread you can send a one-line note back.
+   forked (`--resume … --fork-session`). Changes you agree on there are passed to the main Planner (the side
+   Planner ends its reply with `FOR MAIN:`), which folds them into the Executor's next instruction.
 
 The workspace can be any folder. If it isn't a git repo yet, the backend runs `git init` on it.
 
@@ -106,7 +107,8 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 - The header's main button follows the run state: **Start building**, **Pause** or **Resume**. Stop, Rename,
   Archive and Delete are in the ⋯ menu. Delete removes the run from the app and never touches the workspace.
 - **Side thread:** hover a message (on a phone, long-press it or tap **Ask**) and choose **Ask about this**.
-  Nothing is created until you send the first question. When you close it you can discard it or send an
+  Nothing is created until you send the first question. Agree on a change there and it goes to the main
+  Planner automatically ("Sent to the main Planner" shows in the thread). When you close it you can discard it or send an
   editable note to the main chat. A closed thread reopens read-only from the chip under its message.
 - **Model menu** (the chip in the header): Planner and Executor models, Executor permission mode, and MCP servers
   for the Executor.
