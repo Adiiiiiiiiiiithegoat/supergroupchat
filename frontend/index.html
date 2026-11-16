@@ -540,7 +540,7 @@ const live = {};     // thread_id -> {el, text, tools}
 const NAMES = {planner: 'Planner', executor: 'Executor', aditya: 'You', system: 'System'};
 const PILL = {CONTINUE: 'Continue', DONE: 'Done', NEED_ADITYA: 'Needs you'};
 const STATUS = {discussing: 'Discussing', running: 'Running', paused: 'Paused', done: 'Done', stopped: 'Stopped'};
-const STATUS_RE = /\n*[ \t]*STATUS:\s*(CONTINUE|DONE|NEED_ADITYA)\s*$/;
+const STATUS_RE = /\n*[ \t>*_]*STATUS:\W*(CONTINUE|DONE|NEED_ADITYA)\W*$/;  // also **STATUS: DONE**, which the backend accepts
 const FRESH_RE = /^\W*EXECUTOR:\W*FRESH\W*$\n?/gim;
 
 // ---------- small helpers ----------
@@ -1516,9 +1516,10 @@ function onEvent(ev) {
   const tid = ev.thread_id ?? ev.msg?.thread_id;
   if (ev.t === 'msg') {
     msgs.push(ev.msg);
-    dropLive(tid);
     const t = timelineFor(tid);
-    if (t) { appendMsg(t, ev.msg); follow(t); }
+    // an agent's own message comes after its typing-off (which drops the live card); anything else that lands
+    // mid-turn (your message, a system note) goes above the live card instead of wiping what has streamed so far
+    if (t) { appendMsg(t, ev.msg); if (live[tid]) t.append(live[tid].el); follow(t); }
     renderWaiting(); renderComposer();
   } else if (ev.t === 'thread') {
     upsertThread(ev.thread);
@@ -1561,7 +1562,10 @@ function connect() {
     setTimeout(async () => {
       connect();
       runs = await api('/api/runs');
+      const open = branch?.thread?.id;  // loadRun closes the side thread; a reconnect (phone waking) shouldn't
       if (run) await loadRun(run.id); else renderRuns();
+      const th = threads.find(t => t.id === open);
+      if (th) openPanel(th, msgs.find(m => m.id === th.parent_message_id));
     }, 1500);
   };
 }

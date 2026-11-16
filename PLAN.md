@@ -122,3 +122,10 @@
 - [ ] Render Mermaid diagrams/charts in chat; inline HTML previews
 - [ ] Read-only access to other project folders for the Planner
 - [ ] Phone push notification when the Planner needs me (ntfy)
+
+## Review pass (2026-11-16)
+- [x] A message or system note landing mid-turn no longer wipes the live streaming card
+- [x] Service log rotation survives a locked log file (pump used to die and block the service)
+- [x] ALLOW_LOCAL checks the Host header (DNS rebinding); leftover per-turn MCP configs removed at startup
+- [x] Side-thread turn failures are reported in the thread; start-hidden shows a box on any startup error
+- [x] Round commits run off the event loop; indexes on messages; reconnect keeps the side thread open

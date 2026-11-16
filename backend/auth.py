@@ -104,8 +104,12 @@ def loopback(conn):
     return conn.client is not None and conn.client.host in ("127.0.0.1", "::1") and "cf-connecting-ip" not in conn.headers
 
 
+LOCAL_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+
+
 def is_local(conn):
-    return ALLOW_LOCAL and loopback(conn)
+    # the Host check stops DNS rebinding: a web page whose domain resolves to 127.0.0.1 could otherwise read the API
+    return ALLOW_LOCAL and loopback(conn) and conn.headers.get("host") in LOCAL_HOSTS
 
 
 class Guard:

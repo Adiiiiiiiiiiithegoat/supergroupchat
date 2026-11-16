@@ -1,5 +1,7 @@
 """Drives the `claude` CLI headless: one subprocess per turn, stream-json parsed line by line."""
 import asyncio
+import contextlib
+import glob
 import json
 import os
 import re
@@ -24,6 +26,11 @@ with open(AGENT_SETTINGS, "w", encoding="utf-8") as f:
 NO_MCP = os.path.join(ROOT, "data", "mcp-none.json")
 with open(NO_MCP, "w", encoding="utf-8") as f:
     json.dump({"mcpServers": {}}, f)
+# per-turn MCP configs hold tokens and are deleted after the turn, unless the server was killed mid-turn (stop.bat)
+for _f in glob.glob(os.path.join(ROOT, "data", "mcp-*.json")):
+    if _f != NO_MCP:
+        with contextlib.suppress(OSError):
+            os.remove(_f)
 
 
 def mcp_available(ws):
@@ -177,7 +184,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     without it those calls are denied.
     bypass: Executor runs in bypassPermissions (everything allowed, like Aditya's terminal) instead of acceptEdits."""
     exe = claude_exe()
-    servers = {n: d for n, d in mcp_available(cwd).items() if n in (mcp or ())} if role == "executor" else {}
+    servers = {n: d for n, d in mcp_available(cwd).items() if n in mcp} if role == "executor" and mcp else {}
     mcp_cfg = NO_MCP
     if servers:  # a per-turn file: definitions can hold tokens, so it's deleted after the turn
         fd, mcp_cfg = tempfile.mkstemp(prefix="mcp-", suffix=".json", dir=os.path.dirname(NO_MCP))
@@ -211,12 +218,13 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     stderr_task = asyncio.create_task(proc.stderr.read())
     try:
         streaming_in = role == "executor"  # stdin stays open for permission answers until the result
-        if streaming_in:
-            await send(proc, {"type": "user", "message": {"role": "user", "content": prompt}})
-        else:
-            proc.stdin.write(prompt.encode("utf-8"))
-            await proc.stdin.drain()
-            proc.stdin.close()
+        with contextlib.suppress(OSError):  # it exited before reading the prompt (bad flag?); stderr below says why
+            if streaming_in:
+                await send(proc, {"type": "user", "message": {"role": "user", "content": prompt}})
+            else:
+                proc.stdin.write(prompt.encode("utf-8"))
+                await proc.stdin.drain()
+                proc.stdin.close()
         async for line in proc.stdout:
             try:
                 ev = json.loads(line)

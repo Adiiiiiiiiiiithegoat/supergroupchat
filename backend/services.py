@@ -75,7 +75,10 @@ async def _pump(run_id, name, proc, ws):
             chunk = ANSI_RE.sub(b"", chunk)  # colour codes are noise in the panel and in the Executor's log reads
             if f.tell() + len(chunk) > LOG_MAX:
                 f.close()
-                os.replace(path, path + ".1")
+                try:
+                    os.replace(path, path + ".1")
+                except OSError:
+                    pass  # someone has the log open (Windows); keep appending: a dead pump would block the service's output
                 f = open(path, "ab")
             f.write(chunk)
             f.flush()

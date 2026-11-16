@@ -267,7 +267,7 @@ async def ping(run, role):
     async with lock:
         res = await run_turn(role, PING_PROMPT, run["workspace"], resume=sid, **turn_settings(run, role),
                              on_proc=lambda p: jobs.assign(run["id"], p.pid))
-    if res.get("session_id"):
+    if res.get("session_id") and not res["is_error"]:  # a failed ping refreshed nothing; it's retried while still warm
         touched[res["session_id"]] = time.time()
     u = res.get("usage") or {}
     print(f"[sgc] keep-alive run {run['id']} {role}: {u.get('ctx', 0) // 1000}k context, "
@@ -432,9 +432,10 @@ async def executor_step(run_id, thread, instruction, fresh=False):
         await post_limit(run_id, thread["id"], "Executor", res, loop=True)
         return False
     await set_run(run_id, round=n)
-    git(ws, "add", "-A")
-    out, code = git(ws, "commit", "--allow-empty", "-m", f"sgc: round {n}")
-    diffstat = git(ws, "diff", "--stat", "HEAD~1")[0] if code == 0 else f"commit failed: {out}"
+    # in a thread: on a big workspace `add -A` takes seconds, and the event loop also feeds every open page
+    await asyncio.to_thread(git, ws, "add", "-A")
+    out, code = await asyncio.to_thread(git, ws, "commit", "--allow-empty", "-m", f"sgc: round {n}")
+    diffstat = (await asyncio.to_thread(git, ws, "diff", "--stat", "HEAD~1"))[0] if code == 0 else f"commit failed: {out}"
     new = sorted(f for f in os.listdir(shots) if att_path(ws, "screenshots", f)
                  and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
@@ -576,6 +577,8 @@ def list_runs():
 
 @app.post("/api/runs")
 def create_run(body: NewRun):
+    if not body.workspace.strip().strip('"'):  # abspath("") is the server's own folder
+        raise HTTPException(400, "workspace is empty")
     ws = os.path.abspath(body.workspace.strip().strip('"'))
     os.makedirs(ws, exist_ok=True)
     if git(ws, "rev-parse", "--is-inside-work-tree")[1] != 0:
@@ -834,6 +837,9 @@ async def branch_turn(run_id, thread, text):
                            f"(agreed in a side thread) Fold this into the Executor's next instruction:\n\n{changes}")
                 kick(run_id)  # a running loop takes it with the next review; a paused Planner acknowledges it now
                 await post(run_id, thread["id"], "system", "Sent to the main Planner for the next instruction.")
+    except Exception as e:  # a background task: without this the failure is silent and the thread just goes quiet
+        traceback.print_exc()
+        await post(run_id, thread["id"], "system", f"Side thread turn failed. Ask again to retry.\n\n{e!r}")
     finally:
         busy_threads.discard(thread["id"])
 
@@ -923,6 +929,8 @@ async def ws_endpoint(ws: WebSocket):
         while True:
             await ws.receive_text()  # client doesn't send anything meaningful; this just detects disconnect
     except WebSocketDisconnect:
+        pass
+    finally:
         sockets.discard(ws)
 
 

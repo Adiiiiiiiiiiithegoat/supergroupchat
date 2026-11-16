@@ -137,4 +137,7 @@ if __name__ == "__main__":
     elif sys.argv[1:2] == ["stop"]:
         stop()
     else:
-        start()
+        try:
+            start()
+        except Exception as e:  # pythonw has no console; without this a missing .env fails with no sign at all
+            box(f"Couldn't start: {e!r}", error=True)

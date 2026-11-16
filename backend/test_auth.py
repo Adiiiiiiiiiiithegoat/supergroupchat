@@ -17,9 +17,9 @@ from . import auth, db, main  # noqa: E402  (must import after the env is set)
 ORIGIN = {"origin": auth.PUBLIC_ORIGIN}
 
 
-def client(ip="1.2.3.4", host="testclient"):
+def client(ip="1.2.3.4", host="testclient", base="https://testserver"):
     # https: the session cookie is Secure, so the cookie jar only sends it over https
-    return TestClient(main.app, base_url="https://testserver", follow_redirects=False,
+    return TestClient(main.app, base_url=base, follow_redirects=False,
                       headers={**ORIGIN, "cf-connecting-ip": ip} if ip else ORIGIN, client=(host, 50000))
 
 
@@ -139,14 +139,16 @@ def test_logout_kills_session_server_side():
 
 
 def test_allow_local():
-    local = client(ip=None, host="127.0.0.1")
+    here = f"http://127.0.0.1:{auth.PORT}"
+    local = client(ip=None, host="127.0.0.1", base=here)
     assert local.get("/api/runs").status_code == 401  # ALLOW_LOCAL=0
     auth.ALLOW_LOCAL = True
     try:
         assert local.get("/api/runs").status_code == 200
-        with ws(local, ORIGIN):
+        with ws(local, {**ORIGIN, "host": here.partition("//")[2]}):
             pass
-        assert client(ip="5.5.5.5", host="127.0.0.1").get("/api/runs").status_code == 401  # via the tunnel
+        assert client(ip="5.5.5.5", host="127.0.0.1", base=here).get("/api/runs").status_code == 401  # via the tunnel
+        assert client(ip=None, host="127.0.0.1", base="http://evil.example:8787").get("/api/runs").status_code == 401  # DNS rebinding
         assert client(ip=None).get("/api/runs").status_code == 401  # not loopback
     finally:
         auth.ALLOW_LOCAL = False
