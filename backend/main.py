@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from . import auth, db, jobs, services
 from .services import sgc_dir
-from .agents import (MODEL_NAME_RE, always_rule, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, run_turn,
+from .agents import (MODEL_NAME_RE, always_rule, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, parse_summary, run_turn,
                      strip_status, tool_summary, wants_fresh)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -140,6 +140,8 @@ async def set_run(run_id, **fields):
 
 
 async def post(run_id, thread_id, role, content, meta=None):
+    if role in ("planner", "executor") and (s := parse_summary(content)):
+        meta = {**(meta or {}), "summary": s}  # shown when Aditya folds the chat
     msg = db.add_message(run_id, thread_id, role, content, meta)
     await broadcast(t="msg", msg=msg)
     return msg

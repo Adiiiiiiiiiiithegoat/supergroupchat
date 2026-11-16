@@ -131,7 +131,8 @@
 - [x] Command palette (Ctrl+K) wired to real actions; status bar buttons for models and permissions
 - [x] Browser check of every button against an isolated test instance (desktop + 390px); mockups/ removed
 - [x] Shortcut icons and scrollbars in the terminal style
-- [x] Fold messages and whole rounds; folded rounds show what was asked and what was done (no tokens)
+- [x] Fold messages and whole rounds; folded cards stay in their lanes as header + summary
+- [x] Agents end each message with a SUMMARY line (stored in meta, hidden in chat, cut before the Executor sees it)
 - [x] Speaker bars 8px; "runs" shown as "projects" everywhere in the UI
 
 ## Later

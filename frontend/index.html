@@ -104,25 +104,16 @@ body.sb-collapsed #sidebar { display: none; }
 .timeline { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 #timeline > * { width: 100%; max-width: 1180px; margin-left: auto; margin-right: auto; }
 .lrow { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: start; }
-/* folding: a message folds to its header plus one line; a round folds to one line across both lanes */
+/* folding: a message folds to its header plus one line, in its lane; folding a round folds both of its cards */
 .fold { border: 0; padding: 0 2px; min-height: 18px; color: var(--dim); }
 .fold::before { content: '▾'; } .folded > .chead .fold::before, .mine.folded .fold::before { content: '▸'; }
 .fold-sum { display: none; flex-basis: 100%; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; padding-bottom: 2px; }
-.folded .fold-sum { display: block; }
+.folded .fold-sum { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; padding: 2px 0 4px; }
 .card.folded > .cbody, .mine.folded > :not(.row) { display: none; }
 .card.folded > .chead, .mine.folded > .row { border-bottom: 0; }
 .rfold { border: 0; color: var(--accent); font-weight: 700; font-size: 11px; padding: 0 4px; min-height: 18px; background: var(--bg); white-space: nowrap; justify-self: center; }
 .spine .rfold { margin-top: 8px; z-index: 1; }
 .rfold:disabled { opacity: 1; color: var(--dim); }
-.lrow.folded { display: block; } .lrow.folded > :not(.row-sum) { display: none; }
-.row-sum { display: flex; width: 100%; gap: 10px; align-items: baseline; text-align: left; border: 1px solid var(--line); border-left: 8px solid var(--planner);
-  border-right: 8px solid var(--executor); background: var(--pane); padding: 4px 10px; color: var(--text); min-height: 32px; }
-.row-sum:hover:not(:disabled) { color: var(--text); border-color: var(--dim); border-left-color: var(--planner); border-right-color: var(--executor); }
-.row-sum > b { color: var(--accent); flex: none; }
-.row-sum .s { min-width: 0; flex: 1; }
-.row-sum .s > div { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.row-sum .p { color: var(--planner); font-weight: 700; } .row-sum .e { color: var(--executor); font-weight: 700; }
-.row-sum .x { flex: none; color: var(--dim); }
 .lane-e:not(:empty) { padding-top: 26px; }
 .spine { align-self: stretch; display: flex; flex-direction: column; align-items: center; min-height: 30px; }
 .spine::after { content: ''; flex: 1; border-left: 1px dashed var(--line); margin-top: 2px; }
@@ -704,8 +695,16 @@ function md(src) {
 }
 
 // ---------- messages ----------
-const strip = s => s.replace(STATUS_RE, '').replace(FRESH_RE, '');
-// one line of what a message said, cut from its own text (no model call, so folding costs no tokens)
+// the agents' closing "SUMMARY: ..." line (backend keeps it as meta.summary); like the backend, only among the last 3 lines
+function dropSummary(s) {
+  const lines = s.split('\n');
+  for (const i of lines.map((l, n) => l.trim() ? n : -1).filter(n => n >= 0).slice(-3).reverse())
+    if (/^[\W_]*SUMMARY:/.test(lines[i])) { lines.splice(i, 1); return lines.join('\n'); }
+  return s;
+}
+const strip = s => dropSummary(s).replace(STATUS_RE, '').replace(FRESH_RE, '');
+const brief = (m, n = 160) => m.meta.summary || gist(m.content, n);  // the agent's own one-liner, else its first sentence
+// one line of what a message said, cut from its own text: the fallback for messages without a SUMMARY line
 function gist(text, n = 160) {
   const t = strip(text).replace(/```[\s\S]*?(```|$)/g, ' [code] ').replace(/^\s*#+\s*/gm, '').replace(/^\s*([-*+]|\d+[.)])\s+/gm, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`>|]/g, '').replace(/\s+/g, ' ').trim();
@@ -713,7 +712,7 @@ function gist(text, n = 160) {
   return first.length > n ? first.slice(0, n - 1) + '…' : first;
 }
 function sumText(m) {
-  const bits = [gist(m.content) || '(attachment)'], d = diffSum(m.meta.diffstat);
+  const bits = [brief(m) || '(attachment)'], d = diffSum(m.meta.diffstat);
   if (m.meta.tools?.length) bits.push(`${m.meta.tools.length} tool${m.meta.tools.length === 1 ? '' : 's'}`);
   if (d) bits.push(`${d[0]} file${d[0] === '1' ? '' : 's'} +${d[1]} −${d[2]}`);
   return bits.join(' · ');
@@ -731,10 +730,8 @@ const foldKey = () => `folds:${run?.id}`;
 function loadFolds() { try { folds = new Set(JSON.parse(store.get(foldKey()) || '[]')); } catch { folds = new Set(); } }
 function saveFolds() { store.set(foldKey(), JSON.stringify([...folds].slice(-3000))); }
 function toggleCard(c) {
-  const on = !c.classList.contains('folded');
-  c.classList.toggle('folded', on);
-  folds[on ? 'add' : 'delete']('m' + c.dataset.id);
-  saveFolds();
+  setFold(c, !c.classList.contains('folded'));
+  saveFolds(); syncRow(c.closest('.lrow')); renderFoldAll();
 }
 function details(summary, body) {
   const d = el('details');
@@ -877,48 +874,39 @@ function laneRow() {
   const row = el('div', 'lrow'), f = el('button', 'rfold', '▾');
   f.title = 'Fold this round into one line';
   f.setAttribute('aria-label', 'Fold this round into one line');
-  f.disabled = true;  // until a finished message gives the row a key
-  f.onclick = () => foldRow(row, true);
+  f.disabled = true;  // until a finished card lands in the row
+  f.onclick = () => foldRow(row);
   row.append(el('div', 'lane-p'), el('div', 'spine'), el('div', 'lane-e'));
   row.children[1].append(f);
   return row;
 }
-function foldRow(row, on, save = true) {
-  row.querySelector(':scope > .row-sum')?.remove();
-  row.classList.toggle('folded', on);
-  if (on) row.prepend(rowSum(row));
-  if (save) { folds[on ? 'add' : 'delete']('r' + row.dataset.key); saveFolds(); renderFoldAll(); }
+function rowCards(row) { return [...row.querySelectorAll('.card[data-id]')]; }
+function syncRow(row) {
+  const f = row?.querySelector('.rfold');
+  if (!f) return;
+  const cards = rowCards(row), on = cards.length > 0 && cards.every(c => c.classList.contains('folded'));
+  f.textContent = `${row.dataset.round ? 'r' + row.dataset.round + ' ' : ''}${on ? '▸' : '▾'}`;
+  f.title = on ? 'Unfold this round' : 'Fold this round';
+  f.disabled = !cards.length;
 }
-function rowSum(row) {
-  const get = sel => msgs.find(m => m.id === +row.querySelector(sel)?.dataset.id);
-  const p = get('.lane-p .card'), e = get('.lane-e .card');
-  const b = el('button', 'row-sum'), s = el('span', 's');
-  b.title = 'Unfold this round';
-  b.onclick = () => foldRow(row, false);
-  b.append(el('b', '', `▸ ${row.dataset.round ? 'r' + row.dataset.round : '··'}`));
-  for (const [m, role] of [[p, 'planner'], [e, 'executor']]) {  // one line each: what was asked, what was done
-    if (!m) continue;
-    const line = el('div');
-    line.append(el('span', role[0], role.padEnd(9)), gist(m.content, 160));
-    s.append(line);
-  }
-  b.append(s);
-  const d = diffSum(e?.meta.diffstat);
-  if (d) { const x = el('span', 'x', `${d[0]} file${d[0] === '1' ? '' : 's'} `); x.append(el('span', 'add', `+${d[1]}`), ' ', el('span', 'del', `−${d[2]}`)); b.append(x); }
-  const st = p?.meta.status;
-  if (st) b.append(el('span', `pill ${st}`, PILL[st]));
-  return b;
+function setFold(c, on) {
+  c.classList.toggle('folded', on);
+  folds[on ? 'add' : 'delete']('m' + c.dataset.id);
 }
-const foldable = () => [...$('timeline').querySelectorAll('.lrow')].filter(r => r.dataset.key && !r.querySelector('.live'));
+function foldRow(row) {
+  const cards = rowCards(row), on = !cards.every(c => c.classList.contains('folded'));
+  for (const c of cards) setFold(c, on);
+  saveFolds(); syncRow(row); renderFoldAll();
+}
+const foldable = () => [...$('timeline').querySelectorAll('.lrow .card[data-id]')];  // the agents' cards; your messages stay as they are
 function foldAll(on) {
-  for (const r of foldable()) {
-    if (r.classList.contains('folded') !== on) foldRow(r, on, false);
-    folds[on ? 'add' : 'delete']('r' + r.dataset.key);
-  }
-  saveFolds(); renderFoldAll();
+  for (const c of foldable()) setFold(c, on);
+  saveFolds();
+  for (const r of $('timeline').querySelectorAll('.lrow')) syncRow(r);
+  renderFoldAll();
 }
 function renderFoldAll() {
-  const rows = foldable(), open = rows.some(r => !r.classList.contains('folded'));
+  const rows = foldable(), open = rows.some(c => !c.classList.contains('folded'));
   $('foldAll').textContent = open ? 'fold all' : 'unfold all';
   $('foldAll').dataset.on = open ? '1' : '';
   $('foldAll').disabled = !rows.length;
@@ -929,17 +917,15 @@ function place(t, node, role, round) {
   let row = last?.classList.contains('lrow') && role === 'executor' && !last.querySelector('.lane-e').children.length ? last : null;
   if (!row) { row = laneRow(); t.append(row); }
   row.querySelector(role === 'planner' ? '.lane-p' : '.lane-e').append(node);
-  const f = row.querySelector('.rfold');
-  if (round) { row.dataset.round = round; f.textContent = `r${round} ▾`; }
-  if (node.dataset.id && !row.dataset.key) { row.dataset.key = node.dataset.id; f.disabled = false; }
-  if (node.classList.contains('live')) { if (row.classList.contains('folded')) foldRow(row, false); }  // never hide a live turn
-  else if (folds.has('r' + row.dataset.key)) foldRow(row, true, false);  // restore, or refresh the summary line
+  if (round) row.dataset.round = round;
+  syncRow(row);
 }
 // take a node out of its lane, dropping the row if it is now empty
 function unplace(node) {
   const row = node.closest('.lrow');
   node.remove();
   if (row && !row.querySelector('.card')) row.remove();
+  else syncRow(row);
 }
 function appendMsg(t, m) {
   t.querySelector('.empty')?.remove();
@@ -1189,8 +1175,6 @@ function renderRounds() {
 function showMsg(id) {
   const e = document.querySelector(`#timeline [data-id="${id}"]`);
   if (!e) return;
-  const row = e.closest('.lrow.folded');
-  if (row) foldRow(row, false);
   if (e.classList.contains('folded')) toggleCard(e);
   if (phone()) setTab('chat');
   stick = false;
@@ -1824,7 +1808,7 @@ function commands() {
     c.push(run.executor_bypass ? ['permissions: ask first', 'Executor asks before commands outside its allowlist', () => setBypass(false)]
                                : ['permissions: allow everything', 'Executor runs any command without asking', () => setBypass(true)]);
     c.push(['activity', 'what the agents say and do', () => openTerms(null)],
-           ['fold all rounds', 'one line each: what the planner asked, what the executor did', () => foldAll(true)],
+           ['fold all rounds', 'each card shrinks to its one-line summary, in its lane', () => foldAll(true)],
            ['unfold all rounds', '', () => foldAll(false)]);
     for (const x of svcs) c.push([`logs ${x.name}`, svcStatus(x), () => showLog(x.name)]);
     for (const th of threads.filter(t => t.kind === 'branch'))

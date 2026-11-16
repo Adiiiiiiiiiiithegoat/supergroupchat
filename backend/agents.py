@@ -127,8 +127,29 @@ def wants_fresh(text):
     return bool(FRESH_RE.search(text or ""))
 
 
+# The one-line gist both agents end with, shown when Aditya folds the chat. Only counted among the last 3 non-empty
+# lines, so a "SUMMARY:" heading in the body of a message is left alone.
+SUMMARY_RE = re.compile(r"^[\W_]*SUMMARY:[*_\s]*(.+?)[*_\s]*$")
+
+
+def summary_line(text):
+    """(line index, summary) of the closing SUMMARY: line, or (None, None)."""
+    lines = (text or "").splitlines()
+    for i in reversed([n for n, l in enumerate(lines) if l.strip()][-3:]):
+        if m := SUMMARY_RE.match(lines[i]):
+            return i, m.group(1)[:200]
+    return None, None
+
+
+def parse_summary(text):
+    return summary_line(text)[1]
+
+
 def strip_status(text):
-    return "\n".join(l for l in text.splitlines() if not STATUS_RE.search(l) and not FRESH_RE.search(l)).strip()
+    """The instruction as the Executor gets it: no STATUS, FRESH or SUMMARY line."""
+    drop = summary_line(text)[0]
+    return "\n".join(l for n, l in enumerate(text.splitlines())
+                     if n != drop and not STATUS_RE.search(l) and not FRESH_RE.search(l)).strip()
 
 
 def context_tokens(u):
@@ -339,6 +360,12 @@ if __name__ == "__main__":
     assert wants_fresh("Build the login page.\nEXECUTOR: FRESH\nSTATUS: CONTINUE") and wants_fresh("**EXECUTOR: FRESH**")
     assert not wants_fresh("Keep the executor: fresh eyes help") and not wants_fresh("EXECUTOR: FRESH start later")
     assert strip_status("Do X.\nEXECUTOR: FRESH\nSTATUS: CONTINUE") == "Do X."
+    assert parse_summary("Do X.\n\nSUMMARY: Asked for X.\nSTATUS: CONTINUE") == "Asked for X."
+    assert parse_summary("Did X.\n**SUMMARY:** Added X; tests pass.") == "Added X; tests pass."
+    assert parse_summary("SUMMARY: early heading\na\nb\nc\nSTATUS: DONE") is None  # body text, not the closing line
+    assert parse_summary("## Summary\nall good") is None
+    assert strip_status("Do X.\nSUMMARY: Asked for X.\nEXECUTOR: FRESH\nSTATUS: CONTINUE") == "Do X."
+    assert strip_status("SUMMARY: keep\nDo X.\nmore\nand more\nSTATUS: CONTINUE").startswith("SUMMARY: keep")
     rule = {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "mkdir x"}], "behavior": "allow"}
     req = {"input": {"command": "mkdir x"}, "permission_suggestions": [{"type": "addDirectories"}, rule]}
     assert permission_answer(req, "allow") == {"behavior": "allow", "updatedInput": {"command": "mkdir x"}}

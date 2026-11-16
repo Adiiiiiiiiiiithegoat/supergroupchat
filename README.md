@@ -111,10 +111,11 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 - The header's main button follows the run state: **start building**, **pause** or **resume**. Stop, rename,
   archive and delete are in the ⋯ menu (and the command palette). Delete removes the project from the app and never
   touches the workspace.
-- **Folding:** ▾ on any message folds it to its header plus one line. The round label between the lanes (or
-  **fold all**, or the palette) folds a whole round to two lines: what the Planner asked and what the Executor
-  did, with the diff and status. The summary is cut from the messages themselves, so folding costs no tokens.
-  Folds are remembered per browser.
+- **Folding:** ▾ on any message folds it to its header plus a short summary, in its lane. The round label between
+  the lanes (or **fold all**, or the palette) folds both cards of a round. Both agents end each message with a
+  `SUMMARY:` line (about 20 output tokens, no extra calls); the app stores it, hides it from the chat, and cuts it
+  from the instruction before the Executor sees it. Older messages without one show their first sentence. Folds
+  are remembered per browser.
 - **Side thread:** hover a message (on a phone, long-press it or tap **ask**) and choose **ask**. It opens over the
   control rail. Nothing is created until you send the first question. Agree on a change there and it goes to the
   main Planner automatically ("Sent to the main Planner" shows in the thread). When you close it you can discard it
