@@ -1,55 +1,146 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UI Mockups</title>
+<title>supergroupchat · Final</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root { --native: light; --bg:#F4F3EF; --card:#FFFFFF; --line:#E3E1DA; --text:#1A1A18; --muted:#6A6862; --btn:#1A1A18; --on-btn:#FFFFFF; color-scheme: light; }
-:root[data-theme=dark] { --bg:#141413; --card:#1E1E1C; --line:#33322F; --text:#EDEBE6; --muted:#A3A097; --btn:#EDEBE6; --on-btn:#141413; color-scheme: dark; }
-body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-main { max-width: 1240px; margin: 0 auto; padding: 32px 16px 60px; }
-h1 { margin: 0 0 4px; } h2.sec { margin: 36px 0 4px; } .lead { color: var(--muted); margin: 0 0 20px; }
-.card { display: grid; grid-template-columns: 1fr 180px; gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 20px; }
-.card h3 { margin: 0; font-size: 19px; } .card a { color: inherit; } .card img { width: 100%; border: 1px solid var(--line); border-radius: 8px; display: block; }
-.info { grid-column: 1 / -1; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-.info a.open { margin-left: auto; background: var(--btn); color: var(--on-btn); padding: 6px 14px; border-radius: 99px; text-decoration: none; font-weight: 600; font-size: 14px; }
-.dials { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }
-@media (max-width: 700px) { .card { grid-template-columns: 1fr 110px; } }
+/* Final pick: "Hacker" (terminal 3, mission control 3, lanes 2), with the right rail at terminal 2. */
+:root { --native: dark; color-scheme: dark;
+  --bg:#0E1013; --pane:#14171C; --line:#2A2F38; --text:#D6DAE1; --dim:#7B8494; --me:#E5C07B; --planner:#C678DD; --executor:#56B6C2;
+  --ok:#98C379; --bad:#E06C75; --accent:#61AFEF; --warn:#D19A66; --sel:#1E2430; --on-accent:#0E1013; --accent2:#4B8FCB;
+  --mono: "JetBrains Mono", Consolas, monospace; }
+:root[data-theme=light] { color-scheme: light;
+  --bg:#FAFAF7; --pane:#F0F0EB; --line:#D9D9D0; --text:#1F2328; --dim:#6B7078; --me:#9A6700; --planner:#8250DF; --executor:#127B82;
+  --ok:#2E7D32; --bad:#C62828; --accent:#0969DA; --warn:#9A6700; --sel:#E3E8F1; --on-accent:#FFFFFF; --accent2:#0757B5; }
+* { box-sizing: border-box; } html, body { margin: 0; height: 100%; }
+body { font: 12.5px/1.55 var(--mono); background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+button { font: inherit; background: none; color: var(--dim); border: 1px solid var(--line); padding: 1px 8px; cursor: pointer; }
+button:hover { color: var(--text); border-color: var(--dim); }
+code { color: var(--ok); }
+.sp { flex: 1; }
+/* panes: runs | chat | control */
+.grid { flex: 1; display: grid; grid-template-columns: 200px 1fr 330px; min-height: 0; }
+.pane { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+.t { padding: 4px 12px; color: var(--dim); font-size: 11.5px; border-bottom: 1px solid var(--line); background: var(--pane); display: flex; gap: 8px; white-space: nowrap; overflow: hidden; flex: none; }
+.t b { color: var(--accent); }
+.body { flex: 1; overflow-y: auto; padding: 12px 14px 6px; }
+/* runs */
+.runs div { padding: 3px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+.runs div.on { background: var(--sel); color: var(--text); box-shadow: inset 2px 0 var(--accent); }
+.runs small { display: block; padding-left: 16px; font-size: 11px; opacity: .8; }
+.s-running { color: var(--ok); } .s-paused { color: var(--warn); } .s-done { color: var(--accent); } .s-stopped { color: var(--bad); } .s-discussing { color: var(--dim); }
+/* chat: two lanes and a round spine */
+.legend { display: grid; grid-template-columns: 1fr 44px 1fr; padding: 3px 14px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 11px; flex: none; }
+.legend .p { color: var(--planner); } .legend .e { color: var(--executor); text-align: right; }
+.row { display: grid; grid-template-columns: 1fr 44px 1fr; align-items: start; }
+.spine { align-self: stretch; display: flex; flex-direction: column; align-items: center; }
+.spine b { color: var(--accent); margin-top: 10px; font-size: 11.5px; } .spine::after { content: ''; flex: 1; border-left: 1px dashed var(--line); margin-top: 2px; }
+.blk { margin: 8px 0; border: 1px solid var(--line); border-top: 2px solid var(--c); background: var(--pane); cursor: pointer; }
+.blk:hover { border-color: var(--dim); border-top-color: var(--c); }
+.blk .h { display: flex; gap: 8px; padding: 2px 9px; color: var(--dim); font-size: 11px; border-bottom: 1px solid var(--line); }
+.blk .h b { color: var(--c); }
+.blk .b { padding: 5px 9px; } .blk p { margin: 0 0 3px; white-space: pre-wrap; }
+.planner { --c: var(--planner); } .executor { --c: var(--executor); } .aditya { --c: var(--me); }
+.tool { color: var(--dim); font-size: 11.5px; } .tool::before { content: '⎿ '; } .add { color: var(--ok); } .del { color: var(--bad); }
+.tools summary { cursor: pointer; color: var(--dim); list-style: none; font-size: 11.5px; } .tools summary::before { content: '▸ '; } .tools[open] summary::before { content: '▾ '; }
+.status { color: var(--planner); font-weight: 700; font-size: 11px; }
+.live { border-color: var(--executor); box-shadow: 0 0 0 1px var(--executor); }
+.cur::after { content: '█'; animation: b 1s steps(1) infinite; color: var(--executor); } @keyframes b { 50% { opacity: 0; } }
+.me { display: flex; justify-content: center; } .me .blk { max-width: 460px; width: 100%; }
+.sys { text-align: center; color: var(--dim); margin: 10px 0; }
+.rnd { display: none; text-align: center; color: var(--accent); margin: 14px 0 2px; font-size: 11.5px; font-weight: 700; }
+.prompt { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding: 8px 14px; flex: none; }
+.prompt .pl { color: var(--me); white-space: nowrap; } .prompt input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: none; }
+/* control rail, at terminal intensity 2: plain headings, a size up, softer corners */
+.rail { font-size: 13px; } .rail button { border-radius: 4px; }
+.rail .body { display: flex; flex-direction: column; gap: 16px; }
+.sec h3 { margin: 0 0 5px; font-size: 11.5px; color: var(--accent); font-weight: 700; }
+.track { letter-spacing: 3px; font-size: 15px; } .track .d { color: var(--ok); } .track .n { color: var(--accent); animation: b 1s steps(1) infinite; } .track .e { color: var(--line); }
+.rl { margin-top: 6px; } .rl div { white-space: nowrap; } .rl .r { color: var(--dim); }
+.meter { white-space: pre; } .meter .f { color: var(--c); } .meter .e { color: var(--line); }
+.note { color: var(--dim); font-size: 11.5px; }
+.act div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .on { color: var(--ok); } .off { color: var(--bad); }
+.svc { display: flex; gap: 8px; align-items: center; margin-bottom: 3px; }
+.br div { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .br div:hover { color: var(--accent); }
+.overlay { position: absolute; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 2; } .overlay.open { display: flex; }
+/* bottom chrome */
+.keys { color: var(--dim); padding: 4px 14px; border-top: 1px solid var(--line); white-space: nowrap; overflow-x: auto; flex: none; } .keys b { color: var(--text); }
+.bar { display: flex; background: var(--accent); color: var(--on-accent); font-weight: 700; white-space: nowrap; overflow-x: auto; flex: none; font-size: 12px; }
+.bar span { padding: 2px 10px; } .bar span:nth-child(2n) { background: var(--accent2); } .bar .sp { background: none !important; }
+.palette { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); width: min(520px, 92vw); background: var(--pane); border: 1px solid var(--accent); box-shadow: 0 20px 60px rgb(0 0 0 / .5); display: none; z-index: 5; }
+.palette.open { display: block; } .palette input { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; padding: 10px 12px; outline: none; }
+.palette div { padding: 5px 12px; color: var(--dim); } .palette div.sel { background: var(--sel); color: var(--text); } .palette div i { float: right; font-style: normal; }
+.mtabs { display: none; }
+@media (max-width: 1100px) { .grid { grid-template-columns: 1fr 310px; } .runs-pane { display: none; } }
+@media (max-width: 760px) {
+  .grid { grid-template-columns: 1fr; } .rail { display: none; } body.rail-open .rail { display: flex; } body.rail-open .chat { display: none; }
+  .mtabs { display: flex; border-bottom: 1px solid var(--line); flex: none; } .mtabs button { flex: 1; border: 0; padding: 6px; } .mtabs button[aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+  .keys, .legend, .spine, .row .empty { display: none; } .rnd { display: block; }
+  .row { grid-template-columns: 1fr; } .lane-p .blk { margin-right: 22px; } .lane-e .blk { margin-left: 22px; } .lane-e { padding-top: 0 !important; }
+  .body { padding: 6px 10px; }
+}
 </style>
 <script src="theme.js"></script>
-</head><body><main>
-<h1>supergroupchat · UI mockups</h1>
-<p class="lead">Static, fake data, nothing is wired up. Every page has a ☀/☾ toggle at the bottom left, and your choice carries across pages. Click a screenshot or “Open” to try the live page.</p>
-<h2 class="sec">All three, at different intensities</h2>
-<p class="lead">One page, three dials: <b>T</b>erminal, <b>M</b>ission control, <b>L</b>anes, each 1–3. Open any preset, then use the 🎚 Mix control at the bottom left to turn the dials yourself.</p>
-<div id="presets"></div>
-<h2 class="sec">Two-way mixes</h2><div id="mixes"></div>
-<h2 class="sec">Originals</h2><div id="orig"></div>
-</main>
+</head><body>
+<div class="mtabs"><button aria-pressed="true" onclick="tab(0,this)">chat</button><button aria-pressed="false" onclick="tab(1,this)">control</button><button onclick="pal()">⌘K</button></div>
+<div class="grid">
+  <section class="pane runs-pane"><div class="t"><b>runs</b><span class="sp"></span>+ new</div><div class="body runs" id="runs"></div></section>
+  <section class="pane chat"><div class="t"><b>recipe-box</b> · D:\Projects\recipe-box</div>
+    <div class="legend"><span class="p">◆ planner · opus-5.5</span><span></span><span class="e">sonnet-5.5 · executor ◆</span></div>
+    <div class="body" id="chat"></div>
+    <div class="prompt"><span class="pl">aditya ❯</span><input placeholder="message the planner, or :pause :branch 9 :stop"><button onclick="pal()">⌘K</button></div>
+  </section>
+  <section class="pane rail"><div class="t"><b>control</b><span class="sp"></span>r4/15</div>
+    <div class="body">
+      <div class="sec"><h3>rounds</h3><div class="track" id="track"></div><div class="rl" id="rl"></div></div>
+      <div class="sec"><h3>context · cache</h3><div id="meters"></div><div class="note">cache writes 210k · 96k · rollover at 120k</div></div>
+      <div class="sec"><h3>live · executor</h3><div class="act" id="act"></div></div>
+      <div class="sec"><h3>services</h3><div id="svc"></div></div>
+      <div class="sec br"><h3>side threads</h3><div id="br"></div></div>
+    </div>
+    <div class="overlay" id="ov"></div>
+  </section>
+</div>
+<div class="keys"><b>space</b> pause · <b>s</b> stop · <b>r</b> resume · <b>b</b> branch · <b>l</b> logs · <b>m</b> models · <b>⌘K</b> commands · <b>j/k</b> move</div>
+<div class="bar"><span>● RUNNING</span><span>round 4/15</span><span>opus-5.5 ⇄ sonnet-5.5</span><span>allow-all</span><span class="sp"></span><span>uvicorn :8000 ●</span><span>14:24</span></div>
+<div class="palette" id="pal"><input value=":"><div class="sel">:pause <i>after this step</i></div><div>:stop <i>kill now</i></div><div>:branch &lt;msg&gt; <i>side thread</i></div><div>:model planner opus <i>switch</i></div><div>:perm ask <i>ask before tools</i></div><div>:logs uvicorn <i>service log</i></div><div>:new · :archive · :rename · :delete</div></div>
+<script src="data.js"></script>
 <script>
-const A = 'mix-1-2-4-all-three.html';
-const PRESETS = [
-  ['hacker', 3, 3, 2, 'Hacker', 'Full terminal: mono, box-drawing headings, shortcut strip, status line. Full control rail and runs pane. Two lanes.'],
-  ['hacker25', 2.5, 3, 2, 'Hacker 2.5', 'Hacker with the terminal dialled to 2.5: same panes, box headings, shortcut strip and status line, but message text in a readable sans, slightly rounded cards tinted per speaker.'],
-  ['cockpit', 1, 3, 2, 'Cockpit', 'Mission control at full strength in a normal app look: sans, rounded cards, graphic meters and round blocks, top bar with buttons. Two lanes.'],
-  ['rally', 2, 1, 3, 'Rally', 'Lanes at full strength: every round is a band across both lanes with its diff and status. No rail; status lives in a bottom drawer. Half-terminal.'],
-  ['console', 3, 2, 1, 'Console', 'Terminal-first single column; Executor turns are indented instead of laned. A slim control rail (rounds, live, services, threads).'],
-  ['balanced', 2, 2, 2, 'Balanced', 'Everything at medium: mono chrome with sans message text, slim rail, two lanes, status line, no shortcut strip.'],
-  ['calm', 1, 2, 3, 'Calm', 'Normal app look, slim rail, round bands across the lanes. The least “developer tool” of the set.'],
-];
-const card = (href, shot, title, desc, extra = '') => `<section class="card">
-  <div class="info"><h3>${title}</h3>${extra}<span style="color:var(--muted)">${desc}</span><a class="open" href="${href}">Open</a></div>
-  <a href="${href}"><img src="shots/${shot}-desktop.png" alt="${title}, desktop" loading="lazy"></a>
-  <a href="${href}"><img src="shots/${shot}-phone.png" alt="${title}, phone" loading="lazy"></a></section>`;
-document.getElementById('presets').innerHTML = PRESETS.map(([s, t, m, l, n, d]) => card(`${A}?t=${t}&m=${m}&l=${l}`, 'all3-' + s, n, d, `<span class="dials">T${t} M${m} L${l}</span>`)).join('');
-document.getElementById('mixes').innerHTML = [
-  ['mix-1-2-mission-lanes', 'Mission Control + Two Lanes', 'Mission Control frame (runs, right rail) with the chat split into Planner/Executor lanes.'],
-  ['mix-1-4-mission-terminal', 'Mission Control + Terminal', 'Three tmux panes: runs, chat, control rail with ASCII round tracker and meters. Ctrl+K palette.'],
-  ['mix-2-4-lanes-terminal', 'Two Lanes + Terminal', 'Terminal look, chat in two lanes with a round spine. Status drawer at the bottom.'],
-].map(([f, t, d]) => card(f + '.html', f, t, d)).join('');
-document.getElementById('orig').innerHTML = [
-  ['1-mission-control', 'Mission Control', 'Three columns. Right rail is always on: round tracker, context meters, live activity, services, side threads.'],
-  ['2-two-lanes', 'Two Lanes', 'Planner on the left, Executor on the right, one row per round. Your messages span the middle.'],
-  ['4-terminal', 'Terminal / TUI', 'tmux-style panes, status line, keyboard shortcuts and a :command palette (Ctrl+K; press b for a side thread).'],
-].map(([f, t, d]) => card(f + '.html', f, t, d)).join('');
+const $ = id => document.getElementById(id);
+const plain = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const glyph = { running: '●', paused: '‖', done: '✓', stopped: '■', discussing: '○' };
+$('runs').innerHTML = RUNS.map((r, i) => `<div class="${i ? '' : 'on'}"><span class="s-${r.status}">${glyph[r.status]}</span> ${r.name}<small>${r.sub}</small></div>`).join('') + '<div style="margin-top:10px">▸ archived (3)</div>';
+// ponytail: tool calls fold on finished turns, the lanes are too narrow to list them open
+const blk = m => `<div class="blk ${m.role} ${m.live ? 'live' : ''}" onclick="if(!event.target.closest('details'))openBr(${m.branch || 2})">
+  <div class="h"><b>${NAMES[m.role].toLowerCase()}</b><span>${m.time}</span>${m.id ? `<span style="opacity:.6">#${m.id}</span>` : ''}${m.branch ? '<span>⑂</span>' : ''}</div>
+  <div class="b"><p class="${m.live ? 'cur' : ''}">${plain(m.text)}</p>
+  ${!m.tools ? '' : m.live ? m.tools.map(t => `<div class="tool">${t[0]}(${t[1]})</div>`).join('') : `<details class="tools"><summary>${m.tools.length} tools</summary>${m.tools.map(t => `<div class="tool">${t[0]}(${t[1]})</div>`).join('')}</details>`}
+  ${m.diff ? `<div class="tool">${m.diff.files} files <span class="add">+${m.diff.add}</span> <span class="del">−${m.diff.del}</span> · cache ${m.cache}</div>` : ''}
+  ${m.status ? `<div class="status">STATUS: ${m.status}</div>` : ''}</div></div>`;
+$('chat').innerHTML = laneRows().map(r =>
+  r.kind === 'aditya' ? `<div class="me">${blk(r.m)}</div>` :
+  r.kind === 'system' ? `<div class="sys">──── ${r.m.text} ────</div>` :
+  r.kind === 'plan' ? `<div class="row"><div class="lane-p">${blk(r.m)}</div><div class="spine"><b>··</b></div><div class="empty"></div></div>` :
+  `<div class="rnd">── r${r.m.round} ──</div><div class="row"><div class="lane-p">${blk(r.m)}</div><div class="spine"><b>r${r.m.round}</b></div><div class="lane-e" style="padding-top:32px">${r.e ? blk(r.e) : ''}</div></div>`).join('');
+$('track').innerHTML = Array.from({ length: 15 }, (_, i) => i < 3 ? '<span class="d">■</span>' : i === 3 ? '<span class="n">▣</span>' : '<span class="e">□</span>').join('');
+$('rl').innerHTML = MSGS.filter(m => m.role === 'executor').map(m => `<div><span class="r">r${m.round}</span> ${m.diff ? `${m.diff.files} files <span class="add">+${m.diff.add}</span> <span class="del">−${m.diff.del}</span> <span class="r">· ${m.cache}</span>` : '<span style="color:var(--accent)">⟳ running…</span>'}</div>`).join('');
+const meter = (n, v, c) => { const f = Math.round(v / 120 * 14); return `<div class="meter" style="--c:${c}">${n.padEnd(9)}<span class="f">${'█'.repeat(f)}</span><span class="e">${'░'.repeat(14 - f)}</span> ${v}k</div>`; };
+$('meters').innerHTML = meter('planner', 64, 'var(--planner)') + meter('executor', 41, 'var(--executor)');
+$('act').innerHTML = ACTIVITY.map(a => `<div>${a[2] === 'done' ? '<span class="on">✓</span>' : '<span style="color:var(--accent)">⟳</span>'} ${a[0]} ${a[1]}</div>`).join('');
+$('svc').innerHTML = SERVICES.map(s => `<div class="svc"><span class="${s.status === 'running' ? 'on' : 'off'}">●</span>${s.name}${s.port ? ' :' + s.port : ''}<span class="sp"></span><button>logs</button></div>`).join('');
+$('br').innerHTML = Object.entries(BRANCHES).map(([k, b]) => `<div onclick="openBr(${k})">${b.status === 'open' ? '<span class="on">⑂</span>' : '<span style="color:var(--dim)">⑂</span>'} #${b.from} “${b.msgs[0].text}”</div>`).join('');
+function openBr(k) {
+  const b = BRANCHES[k];
+  $('ov').innerHTML = `<div class="t"><b>⑂ side thread #${b.from}</b> · forked planner<span class="sp"></span><button onclick="$('ov').classList.remove('open')">esc</button></div>
+    <div class="body"><div style="color:var(--dim)">&gt; ${esc(b.quote)}</div>${b.msgs.map(m => blk({ ...m, time: '' })).join('')}
+    ${b.note ? `<div style="color:var(--ok)">↩ note sent: ${b.note}</div>` : ''}</div>
+    <div class="prompt"><span class="pl">branch ❯</span><input placeholder="ask… :close  :close-note <text>"></div>`;
+  $('ov').classList.add('open');
+  if (innerWidth <= 760) tab(1, document.querySelectorAll('.mtabs button')[1]);
+}
+$('chat').scrollTop = 1e6;
+function pal() { $('pal').classList.toggle('open'); }
+function tab(i, btn) { document.body.classList.toggle('rail-open', !!i); document.querySelectorAll('.mtabs button').forEach(b => b.setAttribute('aria-pressed', b === btn)); }
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('pal').classList.remove('open'); $('ov').classList.remove('open'); } if (e.key === 'b' && e.target.tagName !== 'INPUT') openBr(2); if (e.ctrlKey && e.key === 'k') { e.preventDefault(); pal(); } });
 </script>
 </body></html>
