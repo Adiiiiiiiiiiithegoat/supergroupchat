@@ -1602,7 +1602,13 @@ function upsertThread(t) {
 }
 for (const t of [$('timeline'), $('btimeline')]) t.addEventListener('click', e => {
   const f = e.target.closest('[data-fold], .fold-sum');
-  if (f) toggleCard(f.closest('.card, .mine'));
+  if (f) return toggleCard(f.closest('.card, .mine'));
+  // clicking a card's text folds it; clicking anywhere on a folded card unfolds it. Links, buttons, code, tool
+  // lists, attachments and selecting text keep working as before.
+  const c = e.target.closest('.card[data-id], .mine[data-id]');
+  if (!c || getSelection().toString() || e.target.closest('a, button, summary, details, input, textarea, select, .code, .perm, .atts, .chips')) return;
+  if (pressed) { pressed = false; return; }  // the tap that ended a long-press opened a side thread instead
+  if (c.classList.contains('folded') || e.target.closest('.cbody, .bubble')) toggleCard(c);
 });
 $('foldAll').onclick = () => foldAll(!!$('foldAll').dataset.on);
 $('timeline').addEventListener('click', e => {

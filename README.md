@@ -111,7 +111,8 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 - The header's main button follows the run state: **start building**, **pause** or **resume**. Stop, rename,
   archive and delete are in the ⋯ menu (and the command palette). Delete removes the project from the app and never
   touches the workspace.
-- **Folding:** ▾ on any message folds it to its header plus a short summary, in its lane. The round label between
+- **Folding:** click a message's text (or its ▾) to fold it to its header plus a short summary, in its lane;
+  click the folded card to open it again. The round label between
   the lanes (or **fold all**, or the palette) folds both cards of a round. Both agents end each message with a
   `SUMMARY:` line (about 20 output tokens, no extra calls); the app stores it, hides it from the chat, and cuts it
   from the instruction before the Executor sees it. Older messages without one show their first sentence. Folds
