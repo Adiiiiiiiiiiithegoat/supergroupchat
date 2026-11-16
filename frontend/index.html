@@ -97,20 +97,38 @@ body.sb-collapsed #sidebar { display: none; }
 .stepper { display: flex; gap: 6px; }
 .step.done { color: var(--dim); } .step.current { color: var(--text); font-weight: 700; } .step-sep::before { content: '›'; }
 #autoChip { color: var(--warn); }
-.legend { display: grid; grid-template-columns: 1fr 44px 1fr; padding: 2px 14px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 11px; flex: none; }
+.legend { display: grid; grid-template-columns: 1fr 64px 1fr; align-items: center; padding: 2px 14px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 11px; flex: none; }
 .legend .p { color: var(--planner); } .legend .e { color: var(--executor); text-align: right; }
 #warning { background: var(--warn-bg); color: var(--warn-ink); border-bottom: 1px solid var(--warn); padding: 5px 12px; flex: none; }
 #scrollWrap { flex: 1; min-height: 0; position: relative; display: flex; }
 .timeline { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 #timeline > * { width: 100%; max-width: 1180px; margin-left: auto; margin-right: auto; }
-.lrow { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: start; }
+.lrow { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: start; }
+/* folding: a message folds to its header plus one line; a round folds to one line across both lanes */
+.fold { border: 0; padding: 0 2px; min-height: 18px; color: var(--dim); }
+.fold::before { content: '▾'; } .folded > .chead .fold::before, .mine.folded .fold::before { content: '▸'; }
+.fold-sum { display: none; flex-basis: 100%; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; padding-bottom: 2px; }
+.folded .fold-sum { display: block; }
+.card.folded > .cbody, .mine.folded > :not(.row) { display: none; }
+.card.folded > .chead, .mine.folded > .row { border-bottom: 0; }
+.rfold { border: 0; color: var(--accent); font-weight: 700; font-size: 11px; padding: 0 4px; min-height: 18px; background: var(--bg); white-space: nowrap; justify-self: center; }
+.spine .rfold { margin-top: 8px; z-index: 1; }
+.rfold:disabled { opacity: 1; color: var(--dim); }
+.lrow.folded { display: block; } .lrow.folded > :not(.row-sum) { display: none; }
+.row-sum { display: flex; width: 100%; gap: 10px; align-items: baseline; text-align: left; border: 1px solid var(--line); border-left: 8px solid var(--planner);
+  border-right: 8px solid var(--executor); background: var(--pane); padding: 4px 10px; color: var(--text); min-height: 32px; }
+.row-sum:hover:not(:disabled) { color: var(--text); border-color: var(--dim); border-left-color: var(--planner); border-right-color: var(--executor); }
+.row-sum > b { color: var(--accent); flex: none; }
+.row-sum .s { min-width: 0; flex: 1; }
+.row-sum .s > div { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.row-sum .p { color: var(--planner); font-weight: 700; } .row-sum .e { color: var(--executor); font-weight: 700; }
+.row-sum .x { flex: none; color: var(--dim); }
 .lane-e:not(:empty) { padding-top: 26px; }
 .spine { align-self: stretch; display: flex; flex-direction: column; align-items: center; min-height: 30px; }
-.spine b { color: var(--accent); margin-top: 8px; font-size: 11px; }
 .spine::after { content: ''; flex: 1; border-left: 1px dashed var(--line); margin-top: 2px; }
 
 /* cards */
-.card { border: 1px solid var(--line); border-top: 2px solid var(--c); background: var(--pane); min-width: 0; }
+.card { border: 1px solid var(--line); border-top: 8px solid var(--c); background: var(--pane); min-width: 0; }
 .card.planner { --c: var(--planner); } .card.executor { --c: var(--executor); }
 .chead { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 2px 9px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--dim); min-height: 24px; }
 .chead .name { color: var(--c); font-weight: 700; text-transform: lowercase; }
@@ -137,8 +155,8 @@ body.sb-collapsed #sidebar { display: none; }
 .chip::before { content: '⑂ '; }
 /* Aditya: across both lanes */
 #timeline > .mine { max-width: 560px; }
-.mine { border: 1px solid var(--line); border-top: 2px solid var(--me); background: var(--pane); }
-.mine .row { display: flex; align-items: center; gap: 8px; padding: 2px 9px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--dim); min-height: 24px; }
+.mine { border: 1px solid var(--line); border-top: 8px solid var(--me); background: var(--pane); }
+.mine .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 2px 9px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--dim); min-height: 24px; }
 .mine .row .who { color: var(--me); font-weight: 700; }
 .bubble { padding: 6px 9px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mine .atts, .mine .chips { padding: 0 9px 8px; margin-top: 0; }
@@ -382,8 +400,8 @@ dialog input { width: 100%; }
 </nav>
 
 <div id="app">
-  <aside id="sidebar" class="pane" aria-label="Runs">
-    <div class="t"><b>runs</b><span class="sp"></span><button id="newRunBtn">+ new</button><button id="sbCollapse" title="Hide runs" aria-label="Hide runs">«</button></div>
+  <aside id="sidebar" class="pane" aria-label="Projects">
+    <div class="t"><b>projects</b><span class="sp"></span><button id="newRunBtn">+ new</button><button id="sbCollapse" title="Hide projects" aria-label="Hide projects">«</button></div>
     <div class="runs-scroll">
       <div id="runList"></div>
       <details id="archived" hidden><summary>archived (<span id="archCount">0</span>)</summary><div id="archList"></div></details>
@@ -394,15 +412,15 @@ dialog input { width: 100%; }
 
   <main id="main" class="pane">
     <header class="t" id="top">
-      <button id="sbToggle" title="Runs" aria-label="Show runs">≡</button>
+      <button id="sbToggle" title="Projects" aria-label="Show projects">≡</button>
       <div id="projBox"><span id="projName"></span><span id="projPath"></span></div>
       <div class="stepper" id="stepper"></div>
       <span class="sp"></span>
       <span id="autoChip" hidden>auto-resumes <b id="autoAt"></b> <button id="cancelAuto">cancel</button></span>
       <button id="primary" class="primary"></button>
-      <button id="moreBtn" popovertarget="runMenu" title="Run actions" aria-label="Run actions">⋯</button>
+      <button id="moreBtn" popovertarget="runMenu" title="Project actions" aria-label="Project actions">⋯</button>
     </header>
-    <div class="legend" id="legend"><span class="p" id="legP"></span><span></span><span class="e" id="legE"></span></div>
+    <div class="legend" id="legend"><span class="p" id="legP"></span><button class="rfold" id="foldAll" title="Fold every finished round into one line"></button><span class="e" id="legE"></span></div>
     <div id="warning" role="alert" hidden></div>
     <div id="scrollWrap">
       <div id="timeline" class="timeline" aria-live="polite"></div>
@@ -468,7 +486,7 @@ dialog input { width: 100%; }
   </aside>
 </div>
 
-<div class="keys"><b>ctrl+k</b> commands · <b>/</b> message · <b>enter</b> send · <b>shift+enter</b> new line · <b>alt+↑↓</b> switch run · <b>esc</b> close</div>
+<div class="keys"><b>ctrl+k</b> commands · <b>/</b> message · <b>enter</b> send · <b>shift+enter</b> new line · <b>alt+↑↓</b> switch project · <b>esc</b> close</div>
 <footer class="bar" id="bar">
   <span id="barStatus"></span>
   <span id="barRound"></span>
@@ -480,7 +498,7 @@ dialog input { width: 100%; }
 </footer>
 
 <div id="modelMenu" class="menu" popover>
-  <div class="mlabel">models for this run</div>
+  <div class="mlabel">models for this project</div>
   <div class="mpick" id="mpPlanner" data-label="Planner"></div>
   <div class="mpick" id="mpExecutor" data-label="Executor"></div>
   <p class="hint">Applies from each agent's next turn. Side threads use the Planner model.</p>
@@ -495,31 +513,31 @@ dialog input { width: 100%; }
 </div>
 <div id="runMenu" class="menu" popover>
   <div class="hint" id="mTokens" style="white-space: pre; margin: 4px 8px 6px"></div>
-  <button id="mRename">rename run…</button>
+  <button id="mRename">rename project…</button>
   <button id="mArchive"></button>
   <hr>
   <button id="mStop" class="danger">stop now…</button>
-  <button id="mDelete" class="danger">delete run…</button>
+  <button id="mDelete" class="danger">delete project…</button>
 </div>
 <div id="acctMenu" class="menu" popover>
   <div class="mlabel">theme</div>
   <div class="seg" id="themeSeg"><button data-theme="system">system</button><button data-theme="light">light</button><button data-theme="dark">dark</button></div>
   <hr>
   <div class="mlabel">keyboard</div>
-  <dl class="kl"><dt>ctrl+k</dt><dd>commands</dd><dt>/</dt><dd>type a message</dd><dt>esc</dt><dd>close side thread / activity</dd><dt>alt ↑ ↓</dt><dd>previous / next run</dd></dl>
+  <dl class="kl"><dt>ctrl+k</dt><dd>commands</dd><dt>/</dt><dd>type a message</dd><dt>esc</dt><dd>close side thread / activity</dd><dt>alt ↑ ↓</dt><dd>previous / next project</dd></dl>
   <hr>
   <form method="post" action="/logout"><button>log out</button></form>
 </div>
 
 <dialog id="newDlg">
   <form method="dialog" id="newForm">
-    <h3>new run</h3>
+    <h3>new project</h3>
     <p>The project folder the agents will work in. It's created (and <span class="mono">git init</span>-ed) if needed.</p>
     <input id="newPath" placeholder="D:\Projects\my-thing" autocomplete="off" spellcheck="false" required>
     <div class="sb-label" id="recentLabel">recent workspaces</div>
     <ul class="recent" id="recentList"></ul>
     <div class="mpicks"><div class="mpick" id="npPlanner" data-label="Planner"></div><div class="mpick" id="npExecutor" data-label="Executor"></div></div>
-    <div class="dlg-btns"><button value="cancel" formnovalidate>cancel</button><button class="primary" value="ok">create run</button></div>
+    <div class="dlg-btns"><button value="cancel" formnovalidate>cancel</button><button class="primary" value="ok">create project</button></div>
   </form>
 </dialog>
 <dialog id="confirmDlg">
@@ -530,7 +548,7 @@ dialog input { width: 100%; }
   </form>
 </dialog>
 <dialog id="palette" aria-label="Commands">
-  <input id="palIn" placeholder="type a command or a run name…" autocomplete="off" spellcheck="false" aria-controls="palList">
+  <input id="palIn" placeholder="type a command or a project name…" autocomplete="off" spellcheck="false" aria-controls="palList">
   <ul id="palList" role="listbox"></ul>
 </dialog>
 <dialog id="lightbox" aria-label="Image">
@@ -687,6 +705,37 @@ function md(src) {
 
 // ---------- messages ----------
 const strip = s => s.replace(STATUS_RE, '').replace(FRESH_RE, '');
+// one line of what a message said, cut from its own text (no model call, so folding costs no tokens)
+function gist(text, n = 160) {
+  const t = strip(text).replace(/```[\s\S]*?(```|$)/g, ' [code] ').replace(/^\s*#+\s*/gm, '').replace(/^\s*([-*+]|\d+[.)])\s+/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`>|]/g, '').replace(/\s+/g, ' ').trim();
+  const first = t.match(/^.{20,}?[.!?](?=\s|$)/)?.[0] || t;
+  return first.length > n ? first.slice(0, n - 1) + '…' : first;
+}
+function sumText(m) {
+  const bits = [gist(m.content) || '(attachment)'], d = diffSum(m.meta.diffstat);
+  if (m.meta.tools?.length) bits.push(`${m.meta.tools.length} tool${m.meta.tools.length === 1 ? '' : 's'}`);
+  if (d) bits.push(`${d[0]} file${d[0] === '1' ? '' : 's'} +${d[1]} −${d[2]}`);
+  return bits.join(' · ');
+}
+function foldBtn(id) {
+  const b = el('button', 'fold');
+  b.dataset.fold = id;
+  b.title = 'Fold to one line / unfold';
+  b.setAttribute('aria-label', 'Fold or unfold this message');
+  return b;
+}
+// folded messages and rounds are remembered per browser, per project
+let folds = new Set();
+const foldKey = () => `folds:${run?.id}`;
+function loadFolds() { try { folds = new Set(JSON.parse(store.get(foldKey()) || '[]')); } catch { folds = new Set(); } }
+function saveFolds() { store.set(foldKey(), JSON.stringify([...folds].slice(-3000))); }
+function toggleCard(c) {
+  const on = !c.classList.contains('folded');
+  c.classList.toggle('folded', on);
+  folds[on ? 'add' : 'delete']('m' + c.dataset.id);
+  saveFolds();
+}
 function details(summary, body) {
   const d = el('details');
   const s = el('summary');
@@ -775,8 +824,9 @@ function renderMsg(m, inBranch) {
     e = el('div', 'mine');
     const note = m.content.startsWith('(note from side thread) ');
     const row = el('div', 'row');
-    row.append(el('span', 'who', 'aditya'), el('span', 'bubble-meta', (note ? 'note from side thread · ' : '') + clock(m.created_at)));
+    row.append(foldBtn(m.id), el('span', 'who', 'aditya'), el('span', 'bubble-meta', (note ? 'note from side thread · ' : '') + clock(m.created_at)));
     if (!inBranch) row.append(askBtn(m.id));
+    row.append(el('span', 'fold-sum', gist(note ? m.content.slice(24) : m.content) || '(attachment)'));
     e.append(row);
     if (m.content) e.append(el('div', 'bubble', note ? m.content.slice(24) : m.content));
     if (m.meta.attachments?.length) e.append(attsEl(m));
@@ -797,6 +847,8 @@ function renderMsg(m, inBranch) {
     if (m.meta.new_session) head.append(el('span', 'model', 'new session'));
     if (m.meta.status) head.append(el('span', `pill ${m.meta.status}`, PILL[m.meta.status] || m.meta.status));
     if (!inBranch) head.append(askBtn(m.id));
+    head.prepend(foldBtn(m.id));
+    head.append(el('span', 'fold-sum', sumText(m)));
     e.querySelector('.md').innerHTML = md(strip(m.content));
     if (m.meta.attachments?.length) e.querySelector('.md').after(attsEl(m));
     const extras = e.querySelector('.extras');
@@ -806,6 +858,7 @@ function renderMsg(m, inBranch) {
     if (!inBranch) e.querySelector('.cbody').append(chipsEl(m.id));
   }
   e.dataset.id = m.id;
+  if (m.role !== 'system' && folds.has('m' + m.id)) e.classList.add('folded');
   return e;
 }
 function timelineFor(tid) {
@@ -821,10 +874,54 @@ function dayLabel(d) {
 // main timeline: Planner cards go in the left lane, Executor cards in the right lane of the same row (its reply to
 // that instruction), everything else spans both lanes. Side threads stay one column.
 function laneRow() {
-  const row = el('div', 'lrow');
+  const row = el('div', 'lrow'), f = el('button', 'rfold', '▾');
+  f.title = 'Fold this round into one line';
+  f.setAttribute('aria-label', 'Fold this round into one line');
+  f.disabled = true;  // until a finished message gives the row a key
+  f.onclick = () => foldRow(row, true);
   row.append(el('div', 'lane-p'), el('div', 'spine'), el('div', 'lane-e'));
-  row.children[1].append(el('b'));
+  row.children[1].append(f);
   return row;
+}
+function foldRow(row, on, save = true) {
+  row.querySelector(':scope > .row-sum')?.remove();
+  row.classList.toggle('folded', on);
+  if (on) row.prepend(rowSum(row));
+  if (save) { folds[on ? 'add' : 'delete']('r' + row.dataset.key); saveFolds(); renderFoldAll(); }
+}
+function rowSum(row) {
+  const get = sel => msgs.find(m => m.id === +row.querySelector(sel)?.dataset.id);
+  const p = get('.lane-p .card'), e = get('.lane-e .card');
+  const b = el('button', 'row-sum'), s = el('span', 's');
+  b.title = 'Unfold this round';
+  b.onclick = () => foldRow(row, false);
+  b.append(el('b', '', `▸ ${row.dataset.round ? 'r' + row.dataset.round : '··'}`));
+  for (const [m, role] of [[p, 'planner'], [e, 'executor']]) {  // one line each: what was asked, what was done
+    if (!m) continue;
+    const line = el('div');
+    line.append(el('span', role[0], role.padEnd(9)), gist(m.content, 160));
+    s.append(line);
+  }
+  b.append(s);
+  const d = diffSum(e?.meta.diffstat);
+  if (d) { const x = el('span', 'x', `${d[0]} file${d[0] === '1' ? '' : 's'} `); x.append(el('span', 'add', `+${d[1]}`), ' ', el('span', 'del', `−${d[2]}`)); b.append(x); }
+  const st = p?.meta.status;
+  if (st) b.append(el('span', `pill ${st}`, PILL[st]));
+  return b;
+}
+const foldable = () => [...$('timeline').querySelectorAll('.lrow')].filter(r => r.dataset.key && !r.querySelector('.live'));
+function foldAll(on) {
+  for (const r of foldable()) {
+    if (r.classList.contains('folded') !== on) foldRow(r, on, false);
+    folds[on ? 'add' : 'delete']('r' + r.dataset.key);
+  }
+  saveFolds(); renderFoldAll();
+}
+function renderFoldAll() {
+  const rows = foldable(), open = rows.some(r => !r.classList.contains('folded'));
+  $('foldAll').textContent = open ? 'fold all' : 'unfold all';
+  $('foldAll').dataset.on = open ? '1' : '';
+  $('foldAll').disabled = !rows.length;
 }
 function place(t, node, role, round) {
   if (t.id !== 'timeline' || (role !== 'planner' && role !== 'executor')) return t.append(node);
@@ -832,7 +929,11 @@ function place(t, node, role, round) {
   let row = last?.classList.contains('lrow') && role === 'executor' && !last.querySelector('.lane-e').children.length ? last : null;
   if (!row) { row = laneRow(); t.append(row); }
   row.querySelector(role === 'planner' ? '.lane-p' : '.lane-e').append(node);
-  if (round) row.querySelector('.spine b').textContent = `r${round}`;
+  const f = row.querySelector('.rfold');
+  if (round) { row.dataset.round = round; f.textContent = `r${round} ▾`; }
+  if (node.dataset.id && !row.dataset.key) { row.dataset.key = node.dataset.id; f.disabled = false; }
+  if (node.classList.contains('live')) { if (row.classList.contains('folded')) foldRow(row, false); }  // never hide a live turn
+  else if (folds.has('r' + row.dataset.key)) foldRow(row, true, false);  // restore, or refresh the summary line
 }
 // take a node out of its lane, dropping the row if it is now empty
 function unplace(node) {
@@ -873,7 +974,7 @@ function relive(t, tid) {
   unplace(l.el);
   place(t, l.el, speaking[tid]?.role, liveRound(tid));
 }
-function dropLive(tid) { if (live[tid]) unplace(live[tid].el); delete live[tid]; }
+function dropLive(tid) { if (live[tid]) unplace(live[tid].el); delete live[tid]; renderFoldAll(); }
 // a tool call outside the Executor's allowlist waits here for Aditya, like a terminal permission prompt
 function renderPerm(tid) {
   const l = live[tid];
@@ -946,13 +1047,13 @@ function renderRuns() {
   }
   const nArch = runs.filter(r => r.archived).length;
   $('archived').hidden = !nArch; $('archCount').textContent = nArch;
-  if (!list.children.length) list.append(el('p', 'sb-empty', runs.length ? 'Everything is archived.' : 'No runs yet.'));
+  if (!list.children.length) list.append(el('p', 'sb-empty', runs.length ? 'Everything is archived.' : 'No projects yet.'));
 }
 function renderHeader() {
   const show = !!run;
   for (const id of ['projBox', 'stepper', 'primary', 'moreBtn', 'legend', 'barRound', 'modelBtn', 'permBtn']) $(id).hidden = !show;
   if (!show) {
-    $('barStatus').textContent = 'no run selected'; $('railRound').textContent = '';
+    $('barStatus').textContent = 'no project selected'; $('railRound').textContent = '';
     $('autoChip').hidden = true;
     return;
   }
@@ -1044,8 +1145,8 @@ function renderTimeline() {
   delete t.dataset.day;
   for (const k in live) delete live[k];
   if (!run) {
-    t.append(runs.length ? emptyEl('pick a run', 'Choose a run from the runs list, or start a new one.', 'new run')
-      : emptyEl('no runs yet', 'A run pairs a project folder with a Planner and an Executor. Talk the plan through with the Planner, then let them build it while you watch.', 'new run'));
+    t.append(runs.length ? emptyEl('pick a project', 'Choose a project from the list, or start a new one.', 'new project')
+      : emptyEl('no projects yet', 'A project pairs a folder with a Planner and an Executor. Talk the plan through with the Planner, then let them build it while you watch.', 'new project'));
   } else {
     const mine = msgs.filter(m => m.thread_id === run.main_thread);
     if (!mine.length) t.append(emptyEl('describe what you want to build',
@@ -1055,11 +1156,12 @@ function renderTimeline() {
   }
   stick = true;
   follow(t);
+  renderFoldAll();
 }
 
 // ---------- control rail ----------
 function renderTrack() {
-  if (!run) return $('track').replaceChildren(el('span', 'none', 'no run'));
+  if (!run) return $('track').replaceChildren(el('span', 'none', 'no project'));
   const cap = roundCap(), now = run.status === 'running' ? run.round : 0, done = now ? run.round - 1 : run.round;
   const box = $('track');
   box.replaceChildren();
@@ -1087,6 +1189,9 @@ function renderRounds() {
 function showMsg(id) {
   const e = document.querySelector(`#timeline [data-id="${id}"]`);
   if (!e) return;
+  const row = e.closest('.lrow.folded');
+  if (row) foldRow(row, false);
+  if (e.classList.contains('folded')) toggleCard(e);
   if (phone()) setTab('chat');
   stick = false;
   e.scrollIntoView({block: 'center', behavior: 'smooth'});
@@ -1153,6 +1258,7 @@ async function loadRun(id) {
   run = {...d.run, main_thread: d.threads.find(t => t.kind === 'main').id};
   threads = d.threads; msgs = d.messages; speaking = d.speaking || {}; svcs = d.services || [];
   svcSel = null;
+  loadFolds();
   pausing = run.status === 'running' && !d.looping;
   store.set('run', id);
   closePanel();
@@ -1281,17 +1387,17 @@ $('primary').onclick = async () => {
 $('cancelAuto').onclick = () => api(`/api/runs/${run.id}/cancel_auto`, {});
 const canStop = r => r.status === 'running' || (r.id === run?.id && (threads.some(t => speaking[t.id]) || svcs.some(x => x.status === 'running')));
 async function stopRun(r) {
-  if (await confirmBox(`Stop “${runName(r)}” now?`, 'The agent that is working gets killed mid-step, and the run’s services and any processes the agents left running are stopped. Anything changed so far stays in the workspace. You can resume afterwards.', 'stop now'))
+  if (await confirmBox(`Stop “${runName(r)}” now?`, 'The agent that is working gets killed mid-step, and the project’s services and any processes the agents left running are stopped. Anything changed so far stays in the workspace. You can resume afterwards.', 'stop now'))
     api(`/api/runs/${r.id}/stop`, {});
 }
 function renameRun(r) {
   // ponytail: native prompt; blank resets to the folder name
-  const name = prompt('Rename run (leave blank for the folder name)', runName(r));
+  const name = prompt('Rename project (leave blank for the folder name)', runName(r));
   if (name !== null) api(`/api/runs/${r.id}/rename`, {name});
 }
 const archiveRun = r => api(`/api/runs/${r.id}/${r.archived ? 'unarchive' : 'archive'}`, {});
 async function deleteRun(r) {
-  if (!await confirmBox(`Delete “${runName(r)}”?`, `This removes the run and its chat from supergroupchat. The folder ${r.workspace} and its git history are not touched.`, 'delete run')) return;
+  if (!await confirmBox(`Delete “${runName(r)}”?`, `This removes the project and its chat from supergroupchat. The folder ${r.workspace} and its git history are not touched.`, 'delete project')) return;
   await api(`/api/runs/${r.id}/delete`, {});
   runs = runs.filter(x => x.id !== r.id);
   if (run?.id === r.id) { store.set('run', ''); await pickRun(); } else renderRuns();
@@ -1304,7 +1410,7 @@ $('runMenu').addEventListener('beforetoggle', e => {
   menuRun = run?.id === id ? run : runs.find(r => r.id === id);
   if (!menuRun) return e.preventDefault();
   $('mStop').disabled = !canStop(menuRun);
-  $('mArchive').textContent = menuRun.archived ? 'unarchive run' : 'archive run';
+  $('mArchive').textContent = menuRun.archived ? 'unarchive project' : 'archive project';
   // token totals per agent, from the loaded messages (so only for the open run; "written" exists on newer messages only)
   const sum = (role, k) => msgs.reduce((n, m) => n + (m.role === role && m.meta.usage?.[k] || 0), 0);
   const line = role => `${role.padEnd(8)} read ${kTok(sum(role, 'read'))} · written ${kTok(sum(role, 'written'))} · out ${kTok(sum(role, 'out'))}`;
@@ -1510,6 +1616,11 @@ function upsertThread(t) {
   if (branch?.thread?.id === t.id) { branch.thread = t; renderBranchState(); }
   renderThreads();
 }
+for (const t of [$('timeline'), $('btimeline')]) t.addEventListener('click', e => {
+  const f = e.target.closest('[data-fold], .fold-sum');
+  if (f) toggleCard(f.closest('.card, .mine'));
+});
+$('foldAll').onclick = () => foldAll(!!$('foldAll').dataset.on);
 $('timeline').addEventListener('click', e => {
   const ask = e.target.closest('[data-ask]'), chip = e.target.closest('[data-thread]');
   if (ask) openPanel(null, msgs.find(m => m.id === +ask.dataset.ask));
@@ -1706,22 +1817,24 @@ function commands() {
   const c = [];
   if (run) {
     const a = $('primary').dataset.action;
-    if (a) c.push([$('primary').textContent, `${a} this run`, () => $('primary').click()]);
+    if (a) c.push([$('primary').textContent, `${a} this project`, () => $('primary').click()]);
     if (run.auto_resume_at) c.push(['cancel auto-resume', `scheduled for ${$('autoAt').textContent}`, () => $('cancelAuto').click()]);
     if (canStop(run)) c.push(['stop now', 'kill the working agent and the services (asks first)', () => stopRun(run)]);
     c.push(['models', 'Planner and Executor models, MCP servers', () => openPopover('modelMenu', $('modelBtn'))]);
     c.push(run.executor_bypass ? ['permissions: ask first', 'Executor asks before commands outside its allowlist', () => setBypass(false)]
                                : ['permissions: allow everything', 'Executor runs any command without asking', () => setBypass(true)]);
-    c.push(['activity', 'what the agents say and do', () => openTerms(null)]);
+    c.push(['activity', 'what the agents say and do', () => openTerms(null)],
+           ['fold all rounds', 'one line each: what the planner asked, what the executor did', () => foldAll(true)],
+           ['unfold all rounds', '', () => foldAll(false)]);
     for (const x of svcs) c.push([`logs ${x.name}`, svcStatus(x), () => showLog(x.name)]);
     for (const th of threads.filter(t => t.kind === 'branch'))
       c.push([`side thread #${th.parent_message_id}`, th.status, () => openPanel(th, msgs.find(m => m.id === th.parent_message_id))]);
-    c.push(['rename run', runName(run), () => renameRun(run)], [run.archived ? 'unarchive run' : 'archive run', runName(run), () => archiveRun(run)],
-           ['delete run', 'asks first; the folder is not touched', () => deleteRun(run)]);
+    c.push(['rename project', runName(run), () => renameRun(run)], [run.archived ? 'unarchive project' : 'archive project', runName(run), () => archiveRun(run)],
+           ['delete project', 'asks first; the folder is not touched', () => deleteRun(run)]);
   }
-  c.push(['new run', 'pick a project folder', openNewRun]);
+  c.push(['new project', 'pick a folder', openNewRun]);
   for (const r of sortedRuns()) if (r.id !== run?.id) c.push([`go to ${runName(r)}`, `${STATUS[r.status].toLowerCase()}${r.archived ? ' · archived' : ''}`, () => loadRun(r.id)]);
-  c.push(['toggle runs list', narrow() ? 'open the runs drawer' : 'show or hide the runs pane', toggleRuns],
+  c.push(['toggle projects list', narrow() ? 'open the projects drawer' : 'show or hide the projects pane', toggleRuns],
          ['theme: dark', '', () => setTheme('dark')], ['theme: light', '', () => setTheme('light')], ['theme: system', '', () => setTheme('system')]);
   return c;
 }
@@ -1823,7 +1936,7 @@ function onEvent(ev) {
     const t = timelineFor(tid);
     // an agent's own message comes after its typing-off (which drops the live card); anything else that lands
     // mid-turn (your message, a system note) goes above the live card instead of wiping what has streamed so far
-    if (t) { appendMsg(t, ev.msg); relive(t, tid); follow(t); }
+    if (t) { appendMsg(t, ev.msg); relive(t, tid); follow(t); renderFoldAll(); }
     if (tid === run.main_thread) { renderActivity(); renderRounds(); renderMeters(); }
     renderWaiting(); renderComposer(); renderThreads();
   } else if (ev.t === 'thread') {

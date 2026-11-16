@@ -103,14 +103,18 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 
 ## Using it
 
-- **New run:** pick a folder (or a recent one), describe what you want, then click **Start building**.
-- **Layout:** runs on the left, the chat in the middle, a control rail on the right. In the chat the Planner's
+- **New project:** pick a folder (or a recent one), describe what you want, then click **Start building**.
+- **Layout:** projects on the left, the chat in the middle, a control rail on the right. In the chat the Planner's
   messages sit in the left lane and each Executor reply sits beside the instruction it answers, in the right lane,
-  with the round number between them. Your messages and system notes span both lanes. Below 1100px the runs list
+  with the round number between them. Your messages and system notes span both lanes. Below 1100px the projects list
   becomes a drawer (≡); on a phone, chat and control are two tabs.
 - The header's main button follows the run state: **start building**, **pause** or **resume**. Stop, rename,
-  archive and delete are in the ⋯ menu (and the command palette). Delete removes the run from the app and never
+  archive and delete are in the ⋯ menu (and the command palette). Delete removes the project from the app and never
   touches the workspace.
+- **Folding:** ▾ on any message folds it to its header plus one line. The round label between the lanes (or
+  **fold all**, or the palette) folds a whole round to two lines: what the Planner asked and what the Executor
+  did, with the diff and status. The summary is cut from the messages themselves, so folding costs no tokens.
+  Folds are remembered per browser.
 - **Side thread:** hover a message (on a phone, long-press it or tap **ask**) and choose **ask**. It opens over the
   control rail. Nothing is created until you send the first question. Agree on a change there and it goes to the
   main Planner automatically ("Sent to the main Planner" shows in the thread). When you close it you can discard it
@@ -122,8 +126,8 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
   like "read 3 files, ran 2 shell commands" (open one for the calls).
 - **Status bar** (bottom): run state and round; click the models to change them, MCP servers too, or the
   permission mode (`allow-all` / `ask-first`) to switch it.
-- **Keyboard:** `Ctrl+K` opens the command palette (every action, plus "go to <run>" and themes), `/` focuses
-  the composer, `Esc` closes the side thread or activity, `Alt+↑/↓` switches runs.
+- **Keyboard:** `Ctrl+K` opens the command palette (every action, plus "go to <project>" and themes), `/` focuses
+  the composer, `Esc` closes the side thread or activity, `Alt+↑/↓` switches projects.
 - The tab title and icon show `● Needs you` when the Planner is waiting for you, and a short chime plays.
 
 ## Configuration
