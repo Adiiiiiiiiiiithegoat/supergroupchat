@@ -499,6 +499,7 @@ dialog input { width: 100%; font-family: var(--mono); font-size: 13.5px; }
   <p class="hint">None load by default. Enabled ones load from the Executor's next turn; the Planner never gets any.</p>
 </div>
 <div id="runMenu" class="menu" popover>
+  <div class="mlabel" id="mTokens" style="white-space: pre; font-family: var(--mono)"></div>
   <button id="mRename">Rename run…</button>
   <button id="mArchive"></button>
   <hr>
@@ -779,7 +780,13 @@ function renderMsg(m, inBranch) {
     const head = e.querySelector('.chead');
     head.append(el('time', '', clock(m.created_at)));
     if (m.meta.model) head.append(el('span', 'model', m.meta.model));
-    if (m.meta.usage?.read) head.append(el('span', 'model', `ctx ${kTok(m.meta.usage.ctx)} · read ${kTok(m.meta.usage.read)}`));
+    const u = m.meta.usage;
+    if (u?.read) head.append(el('span', 'model', `ctx ${kTok(u.ctx)} · read ${kTok(u.read)}`));
+    if (u?.written != null) {  // cache writes cost 2x input; a big one is a cold re-write
+      const w = el('span', 'model', `written ${kTok(u.written)}`);
+      if (u.written >= 50e3) { w.style.color = 'var(--warn)'; w.title = 'Large cache write: this turn re-wrote context instead of reading it from cache'; }
+      head.append(w);
+    }
     if (m.meta.new_session) head.append(el('span', 'model', 'new session'));
     if (m.meta.status) head.append(el('span', `pill ${m.meta.status}`, PILL[m.meta.status] || m.meta.status));
     if (!inBranch) head.append(askBtn(m.id));
@@ -1149,6 +1156,11 @@ $('runMenu').addEventListener('beforetoggle', e => {
   const services = menuRun.id === run?.id && svcs.some(x => x.status === 'running');
   $('mStop').disabled = !(menuRun.status === 'running' || working || services);
   $('mArchive').textContent = menuRun.archived ? 'Unarchive run' : 'Archive run';
+  // token totals per agent, from the loaded messages (so only for the open run; "written" exists on newer messages only)
+  const sum = (role, k) => msgs.reduce((n, m) => n + (m.role === role && m.meta.usage?.[k] || 0), 0);
+  const line = role => `${role.padEnd(8)} read ${kTok(sum(role, 'read'))} · written ${kTok(sum(role, 'written'))} · out ${kTok(sum(role, 'out'))}`;
+  $('mTokens').textContent = menuRun.id === run?.id ? `${line('planner')}\n${line('executor')}` : '';
+  $('mTokens').hidden = menuRun.id !== run?.id;
 });
 $('mStop').onclick = async () => {
   const r = menuRun || run;

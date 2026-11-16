@@ -26,7 +26,7 @@ Runs on Aditya's Windows 11 laptop. Auth is Claude Pro (Claude Code login), so *
 - Each turn = one subprocess: `claude -p <prompt> --output-format stream-json --verbose [--resume <session_id>] ...`, `cwd` = the target workspace.
 - Parse stream-json line by line: forward assistant text and tool-use summaries to the UI live; the final `result` event has `result` (final text) and `session_id`. Store session ids.
 - **Executor flags:** a per-run switch in the model menu. *Allow everything* (default, Aditya's choice 2026-11-16, like his terminal) = `--permission-mode bypassPermissions`. *Ask first* = `--permission-mode acceptEdits` + an `--allowedTools` allowlist; anything else is relayed to the UI as a permission prompt (`--input-format stream-json --permission-prompt-tool stdio`, `can_use_tool` control requests). Either way `--disallowedTools Monitor` (each Monitor event re-reads the whole context). `--append-system-prompt` from `prompts/executor.md`.
-- **Sessions and cache:** Claude Code's prompt cache lasts 1 hour; re-using a session after that re-writes its whole context at 2x input price. The Executor resumes its session only while warm, else starts fresh. The Planner does the same once its context passes ~40k tokens: the fresh session is seeded with its own handoff notes (written on its first keep-alive after new chat, stored in `runs.planner_handoff`) plus the chat since. Keep-alive pings (one-line turns) refresh warm sessions every ~50 min for `KEEP_WARM_HOURS` after a run's last message. Both agents auto-compact at 200k (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`).
+- **Sessions and cache:** Claude Code's prompt cache lasts 1 hour; re-using a session after that re-writes its whole context at 2x input price. The Executor resumes its session only while warm, else starts fresh. The Planner does the same once its context passes ~40k tokens: the fresh session is seeded with its own handoff notes (written on its first keep-alive after new chat, stored in `runs.planner_handoff`) plus the chat since. A warm Planner past `PLANNER_ROLLOVER_TOKENS` (120k) rolls over the same way: notes turn first, then a fresh session. Keep-alive pings (one-line turns) refresh warm sessions every ~50 min for `KEEP_WARM_HOURS` after a run's last message. Both agents auto-compact at 200k (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`).
 - **Planner flags:** `--disallowedTools Edit Write NotebookEdit`, `--allowedTools Read Glob Grep "Bash(git diff:*)" "Bash(git log:*)" "Bash(git status:*)" "Bash(git show:*)"`, `--append-system-prompt` from `prompts/planner.md`.
 - **Verify every flag against `claude --help` on this machine before relying on it.** If a flag differs, adapt and note it in README.
 - Prompts can be long; pass via stdin if argv length becomes a problem on Windows.
@@ -41,7 +41,7 @@ supergroupchat is the tool, not the thing being built. Each **run** targets a wo
 - Python 3.11+, FastAPI, uvicorn, websockets, stdlib `sqlite3` (db at `data/sgc.db`).
 - Windows asyncio: subprocesses need the Proactor event loop. Run uvicorn **without** `--reload` (reload mode can switch to the selector loop and break subprocess spawning). Provide `run.bat` / `python -m backend.main`.
 - Frontend: single `frontend/index.html` + vanilla JS/CSS served by FastAPI. No build step.
-- Config via `.env` (see `.env.example`): `PORT`, `MAX_ROUNDS`, `DEFAULT_WORKSPACE`, `KEEP_WARM_HOURS`.
+- Config via `.env` (see `.env.example`): `PORT`, `MAX_ROUNDS`, `DEFAULT_WORKSPACE`, `KEEP_WARM_HOURS`, `PLANNER_ROLLOVER_TOKENS`.
 
 ## Data model (sqlite)
 

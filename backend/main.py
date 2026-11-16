@@ -89,15 +89,19 @@ WARM_SECS = 55 * 60
 # the chat since. Below PLANNER_FRESH_CTX the seed would cost about what the re-write does, so it just resumes.
 PLANNER_FRESH_CTX = 40_000  # tokens
 SEED_CHARS = 60_000  # ~15k tokens of recent chat in the seed; Aditya's older messages are kept on top of this
+# Rollover: a warm Planner whose context passes this writes handoff notes and continues in a fresh session, rather than
+# re-reading it all every call until Claude Code's generic auto-compact at 200k. 0 = off.
+PLANNER_ROLLOVER_TOKENS = int(os.getenv("PLANNER_ROLLOVER_TOKENS", "120000"))
 HANDOFF_PROMPT = (
-    "[Keep-alive from sgc. No tools. If this session later goes cold, a fresh Planner session takes over from the notes "
-    "you write now plus the chat messages that come after them, with none of your current memory. Write those handoff "
+    "[From sgc, not Aditya. No tools. A fresh Planner session may take over from this one (when its context is full or "
+    "its cache has gone cold), starting from the notes you write now plus your last message and the chat after it, "
+    "with none of your current memory. Write those handoff "
     "notes: what Aditya wants (quote his exact words where they matter), decisions made and why, what is built and "
     "verified so far, what is in progress or broken, the remaining plan in order, what you learned about the codebase "
     "that would be costly to rediscover (key files, commands, gotchas), and anything you were about to check. Be "
     "complete and specific rather than short. No STATUS line.]")
-SEED_HEAD = ("[sgc: your previous session went cold, so this is a fresh one and you remember nothing of this run "
-             "directly. Below is what carries over. Trust the workspace over the notes: read the files and `git log` "
+SEED_HEAD = ("[sgc: your previous session was retired (full context or cold cache), so this is a fresh one and you "
+             "remember nothing of this run directly. Below is what carries over. Trust the workspace over the notes: read the files and `git log` "
              "before deciding anything that depends on the current state of the code.]")
 # Keep-alive: a one-line turn reads the whole context from cache, which restarts its hour (tested: 89k read, 1k written,
 # 19 out, same session; ~$0.03 on Opus vs ~$0.71 to re-write that context cold). Pings only go to a session that is
@@ -287,14 +291,14 @@ async def ping(run, role):
     # the Planner's first ping after new chat doubles as its handoff notes, in case the session goes cold later
     newest = db.one("SELECT max(id) AS n FROM messages WHERE thread_id=?", db.main_thread(run["id"])["id"])["n"] or 0
     notes = (role == "planner" and planner_ctx(run) >= PLANNER_FRESH_CTX
-             and newest > json.loads(run["planner_handoff"] or '{"seen": 0}')["seen"])
+             and newest > json.loads(run["planner_handoff"] or "{}").get("upto", 0))
     async with lock:
         res = await run_turn(role, HANDOFF_PROMPT if notes else PING_PROMPT, run["workspace"], resume=sid,
                              **turn_settings(run, role), on_proc=lambda p: jobs.assign(run["id"], p.pid))
     if res.get("session_id") and not res["is_error"]:  # a failed ping refreshed nothing; it's retried while still warm
         touched[res["session_id"]] = time.time()
         if notes and res["text"].strip():
-            db.update_run(run["id"], planner_handoff=json.dumps({"seen": newest, "text": res["text"]}))
+            save_handoff(run, res["text"], newest)
     u = res.get("usage") or {}
     print(f"[sgc] keep-alive run {run['id']} {role}: {u.get('ctx', 0) // 1000}k context, "
           f"{'error: ' + res['text'][:120] if res['is_error'] else 'ok'}", flush=True)
@@ -414,6 +418,28 @@ def planner_cold(run):
     return bool(t) and time.time() - t >= WARM_SECS and planner_ctx(run) >= PLANNER_FRESH_CTX
 
 
+def save_handoff(run, text, upto):
+    """Keep the Planner's notes, written knowing the main thread up to message id `upto`. The seed repeats the chat
+    from the Planner's last message on, so the instruction in flight reaches the fresh session word for word."""
+    last = db.one("SELECT max(id) AS n FROM messages WHERE thread_id=? AND role='planner' AND id<=?",
+                  db.main_thread(run["id"])["id"], upto)["n"]
+    db.update_run(run["id"], planner_handoff=json.dumps({"seen": last - 1 if last else upto, "upto": upto, "text": text}))
+
+
+async def planner_rollover(run, thread, upto):
+    """The (warm) Planner writes handoff notes so this turn can start a fresh session from them. False if the notes
+    didn't come: then it carries on in the old session."""
+    if json.loads(run["planner_handoff"] or "{}").get("upto") == upto:  # a retry: the notes are already current
+        return True
+    await post(run["id"], thread["id"], "system", f"Planner context is at {planner_ctx(run) // 1000}k tokens: it is "
+               "writing handoff notes, then continues in a fresh session.")
+    res = await agent_turn(run["id"], thread["id"], "planner", HANDOFF_PROMPT, resume=run["planner_session"])
+    if res["is_error"] or res["limited"] or res["model_error"] or not res["text"].strip():
+        return False
+    save_handoff(run, res["text"], upto)
+    return True
+
+
 def planner_seed(run, before=None):
     """What a fresh Planner session starts from: its handoff notes, then the main-thread chat since them (up to message
     id `before`). Without notes (asleep or limit-paused before the first keep-alive) it's the chat alone."""
@@ -441,7 +467,8 @@ def planner_seed(run, before=None):
         parts.append("Earlier messages from Aditya (the replies in between are left out):\n\n"
                      + "\n\n".join(fmt(m, 4000) for m in older))
     if recent:
-        parts.append(("The chat since those notes" if note["text"] else "The most recent chat") + ":\n\n"
+        parts.append(("Your last message before those notes, and the chat since" if note["text"] else "The most recent chat")
+                     + ":\n\n"
                      + "\n\n".join(map(fmt, recent)))
     return "\n\n---\n\n".join(parts) + "\n\n---\n\nNew for you now:\n\n"
 
@@ -450,6 +477,9 @@ async def planner_step(run_id, thread, pending):
     run = db.get_run(run_id)
     prompt = planner_prompt(pending, run["workspace"])
     cold = planner_cold(run)
+    if (not cold and run["planner_session"] and 0 < PLANNER_ROLLOVER_TOKENS <= planner_ctx(run)
+            and await planner_rollover(run, thread, pending[0]["id"] - 1)):
+        cold, run = True, db.get_run(run_id)
     if cold:
         prompt = planner_seed(run, pending[0]["id"]) + prompt
     if run["status"] == "discussing":  # the system prompt alone didn't stop early instructions

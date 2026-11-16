@@ -114,6 +114,9 @@
 - [x] Side threads: changes agreed there go to the main Planner (FOR MAIN:) for the next instruction
 - [x] Messages sent while the Planner is mid-reply are no longer skipped
 - [x] Cold Planner with a big context starts fresh from its own handoff notes + the chat since (no full re-write)
+- [x] Cache writes shown separately on each card (amber when large); per-agent token totals in the run menu
+- [x] Planner rollover at PLANNER_ROLLOVER_TOKENS (120k): handoff notes, then a fresh session
+- [ ] Watch one real run through a rollover and a cold start; check the notes the Planner writes
 
 ## Later
 - [ ] Activity feed: show tool output too, and token-by-token text

@@ -274,11 +274,13 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     else:
         text = result.get("result") or ""
     bad_model = model_error(result, rate_info, text + err)
+    u = (result or {}).get("usage") or {}
+    written = u.get("cache_creation_input_tokens", 0)  # billed at 2x input; a big number here is a cold re-write
     return {"text": text, "session_id": (result or {}).get("session_id"), "is_error": result is None or bool(result.get("is_error")),
             "tools": tools, "limited": None if bad_model else usage_limit(result, rate_info, text),
             "model_error": bad_model, "model": used_model, "version": version,
-            "mcp_servers": mcp_status, "usage": {"ctx": ctx, "read": context_tokens((result or {}).get("usage")),
-                                                  "out": ((result or {}).get("usage") or {}).get("output_tokens", 0)}}
+            "mcp_servers": mcp_status, "usage": {"ctx": ctx, "read": context_tokens(u) - written, "written": written,
+                                                  "out": u.get("output_tokens", 0)}}
 
 
 SELFCHECK_PROMPT = """Startup self-check. Do not use any tools; answer from the CLAUDE.md contents already in your context.

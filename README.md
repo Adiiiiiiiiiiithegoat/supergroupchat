@@ -128,6 +128,7 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 | `MAX_ROUNDS` | `15` | Rounds per Start/Resume before the loop pauses (Resume grants that many more) |
 | `DEFAULT_WORKSPACE` | | Folder suggested for new runs |
 | `KEEP_WARM_HOURS` | `8` | How long after a run's last message to keep pinging its sessions so the prompt cache stays warm (`0` = off) |
+| `PLANNER_ROLLOVER_TOKENS` | `120000` | Planner context size at which it writes handoff notes and continues in a fresh session (`0` = off) |
 | `SKIP_STARTUP_CHECK` | `0` | `1` skips the startup CLAUDE.md-exclusion self-check (one short Planner turn) |
 | `PASSWORD_HASH`, `TOTP_SECRET`, `SESSION_SECRET` | | Written by `python -m backend.auth_setup` |
 | `ALLOW_LOCAL` | `0` | `1` lets requests from this machine (not through the tunnel) skip login |
@@ -226,12 +227,16 @@ The tunnel "supergroupchat" is remotely managed. Its ingress (`groupchat.solutio
   (side threads included). It starts from the Planner's own handoff notes, which its first keep-alive after new
   chat asks it to write while still warm, plus the chat since those notes. With no notes yet (laptop asleep, usage
   limit) it gets all of Aditya's messages and the most recent ~15k tokens of chat. Smaller contexts just resume.
+- **Planner rollover:** when a warm Planner's context passes `PLANNER_ROLLOVER_TOKENS` (120k), its next turn first
+  writes handoff notes (you see them stream in the live card), then continues in a fresh session seeded the same
+  way. This replaces re-reading a huge context on every call and Claude Code's generic auto-compact at 200k.
 - **Keep-alives:** one-line turns refresh warm sessions every ~50 min until `KEEP_WARM_HOURS` after the run's last
   message.
 - **`EXECUTOR: FRESH`:** when the next task has nothing to do with the Executor's recent work, the Planner adds this
   line and the Executor starts a clean session.
 - Both agents auto-compact at 200k (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`).
-- Each message card shows its token counts (context · cache read).
+- Each message card shows its token counts: context size, tokens read, and tokens written to the cache (billed at
+  2x input; shown in amber from 50k up, which means a re-write). The run menu (⋯) totals them per agent.
 
 ### Usage limits and auto-resume
 

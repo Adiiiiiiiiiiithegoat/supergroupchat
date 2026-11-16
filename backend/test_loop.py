@@ -401,7 +401,7 @@ async def test_planner_can_ask_for_a_fresh_executor():
 
 async def test_cold_planner_starts_fresh_from_handoff_notes():
     r, t = new_run()
-    big, said = {"ctx": 150_000}, lambda text: main.post(r, t, "aditya", text)
+    big, said = {"ctx": 100_000}, lambda text: main.post(r, t, "aditya", text)  # worth a fresh start, not yet a rollover
     await said("build chess")
     await drive_with(r, ("planner", {"text": "plan\nSTATUS: NEED_ADITYA", "session_id": "pl-1", "usage": big}), loop=False)
     seen = []
@@ -431,6 +431,7 @@ async def test_cold_planner_starts_fresh_from_handoff_notes():
     seed, new = prompts[0].split("New for you now:")
     assert resumes == [("planner", None)] and db.get_run(r)["planner_session"] == "pl-2"
     assert "NOTES: chess" in seed and "Aditya: add a clock" in seed and "Planner (you): clock it is" in seed
+    assert "Planner (you): plan" in seed  # its last message before the notes stays word for word
     assert "build chess" not in seed and "Aditya: and sounds" in new and "and sounds" not in seed  # notes cover the old chat
     assert db.all_("SELECT * FROM messages WHERE run_id=? AND role='planner'", r)[-1]["meta"]["new_session"]
     main.touched["pl-2"] = time.time() - 2 * 3600  # cold again, but small: the re-write is cheap, keep its memory
@@ -445,6 +446,28 @@ async def test_cold_planner_starts_fresh_from_handoff_notes():
     finally:
         main.SEED_CHARS = old
     assert "Aditya: build chess" in seed and "Planner (you): np" in seed and "clock it is" not in seed
+
+
+async def test_full_planner_rolls_over_while_warm():
+    r, t = new_run()
+    full = {"ctx": main.PLANNER_ROLLOVER_TOKENS + 5000}
+    await main.post(r, t, "aditya", "build chess")
+    await drive_with(r, ("planner", {"text": "step 1: the board\nSTATUS: CONTINUE", "session_id": "pl-1", "usage": full}),
+                     ("executor", {"text": "board done"}),
+                     ("planner", {"text": "ROLL NOTES: board built, clock next", "session_id": "pl-1"}),  # the notes turn
+                     ("planner", {"text": "boom", "is_error": True}))  # the fresh session's first turn fails
+    assert db.get_run(r)["planner_session"] == "pl-1" and prompts[2] == main.HANDOFF_PROMPT
+    assert "ROLL NOTES" not in "".join(m["content"] for m in db.all_("SELECT content FROM messages WHERE run_id=?", r))
+    resumes.clear()
+    await drive_with(r, ("planner", {"text": "step 2\nSTATUS: NEED_ADITYA", "session_id": "pl-2", "usage": {"ctx": 9000}}))
+    seed, new = prompts[0].split("New for you now:")  # the retry reuses the notes instead of asking for them again
+    assert resumes == [("planner", None)] and db.get_run(r)["planner_session"] == "pl-2"
+    assert "ROLL NOTES" in seed and "Planner (you): step 1: the board" in seed and "board done" in new
+    assert sum("handoff notes" in m["content"] for m in db.all_("SELECT content FROM messages WHERE run_id=? AND role='system'", r)) == 1
+    await main.post(r, t, "aditya", "nice")
+    resumes.clear()
+    await drive_with(r, ("planner", {"text": "ta\nSTATUS: NEED_ADITYA", "session_id": "pl-2"}), loop=False)
+    assert resumes == [("planner", "pl-2")]  # small again: no more rollovers
 
 
 async def test_round_cap_pauses_and_resume_grants_more():
