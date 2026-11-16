@@ -3,33 +3,52 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UI Mockups</title>
 <style>
-body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: #F4F3EF; color: #1A1A18; }
+:root { --native: light; --bg:#F4F3EF; --card:#FFFFFF; --line:#E3E1DA; --text:#1A1A18; --muted:#6A6862; --btn:#1A1A18; --on-btn:#FFFFFF; color-scheme: light; }
+:root[data-theme=dark] { --bg:#141413; --card:#1E1E1C; --line:#33322F; --text:#EDEBE6; --muted:#A3A097; --btn:#EDEBE6; --on-btn:#141413; color-scheme: dark; }
+body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
 main { max-width: 1240px; margin: 0 auto; padding: 32px 16px 60px; }
-h1 { margin: 0 0 4px; } .lead { color: #6A6862; margin: 0 0 28px; }
-.card { display: grid; grid-template-columns: 1fr 180px; gap: 16px; background: #fff; border: 1px solid #E3E1DA; border-radius: 14px; padding: 16px; margin-bottom: 20px; }
-.card h2 { margin: 0; font-size: 19px; } .card p { margin: 4px 0 12px; color: #55534D; }
-.card a { color: inherit; } .card img { width: 100%; border: 1px solid #E3E1DA; border-radius: 8px; display: block; }
+h1 { margin: 0 0 4px; } h2.sec { margin: 36px 0 4px; } .lead { color: var(--muted); margin: 0 0 20px; }
+.card { display: grid; grid-template-columns: 1fr 180px; gap: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 20px; }
+.card h3 { margin: 0; font-size: 19px; } .card a { color: inherit; } .card img { width: 100%; border: 1px solid var(--line); border-radius: 8px; display: block; }
 .info { grid-column: 1 / -1; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-.info a.open { margin-left: auto; background: #1A1A18; color: #fff; padding: 6px 14px; border-radius: 99px; text-decoration: none; font-weight: 600; font-size: 14px; }
+.info a.open { margin-left: auto; background: var(--btn); color: var(--on-btn); padding: 6px 14px; border-radius: 99px; text-decoration: none; font-weight: 600; font-size: 14px; }
+.dials { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }
 @media (max-width: 700px) { .card { grid-template-columns: 1fr 110px; } }
-</style></head><body><main>
+</style>
+<script src="theme.js"></script>
+</head><body><main>
 <h1>supergroupchat · UI mockups</h1>
-<p class="lead">Static, fake data, nothing is wired up. The same run is shown in all seven. Click a screenshot or “Open” to try the live page (side threads, folds and sheets are clickable).</p>
-<div id="list"></div>
+<p class="lead">Static, fake data, nothing is wired up. Every page has a ☀/☾ toggle at the bottom left, and your choice carries across pages. Click a screenshot or “Open” to try the live page.</p>
+<h2 class="sec">All three, at different intensities</h2>
+<p class="lead">One page, three dials: <b>T</b>erminal, <b>M</b>ission control, <b>L</b>anes, each 1–3. Open any preset, then use the 🎚 Mix control at the bottom left to turn the dials yourself.</p>
+<div id="presets"></div>
+<h2 class="sec">Two-way mixes</h2><div id="mixes"></div>
+<h2 class="sec">Originals</h2><div id="orig"></div>
 </main>
 <script>
-const D = [
+const A = 'mix-1-2-4-all-three.html';
+const PRESETS = [
+  ['hacker', 3, 3, 2, 'Hacker', 'Full terminal: mono, box-drawing headings, shortcut strip, status line. Full control rail and runs pane. Two lanes.'],
+  ['cockpit', 1, 3, 2, 'Cockpit', 'Mission control at full strength in a normal app look: sans, rounded cards, graphic meters and round blocks, top bar with buttons. Two lanes.'],
+  ['rally', 2, 1, 3, 'Rally', 'Lanes at full strength: every round is a band across both lanes with its diff and status. No rail; status lives in a bottom drawer. Half-terminal.'],
+  ['console', 3, 2, 1, 'Console', 'Terminal-first single column; Executor turns are indented instead of laned. A slim control rail (rounds, live, services, threads).'],
+  ['balanced', 2, 2, 2, 'Balanced', 'Everything at medium: mono chrome with sans message text, slim rail, two lanes, status line, no shortcut strip.'],
+  ['calm', 1, 2, 3, 'Calm', 'Normal app look, slim rail, round bands across the lanes. The least “developer tool” of the set.'],
+];
+const card = (href, shot, title, desc, extra = '') => `<section class="card">
+  <div class="info"><h3>${title}</h3>${extra}<span style="color:var(--muted)">${desc}</span><a class="open" href="${href}">Open</a></div>
+  <a href="${href}"><img src="shots/${shot}-desktop.png" alt="${title}, desktop" loading="lazy"></a>
+  <a href="${href}"><img src="shots/${shot}-phone.png" alt="${title}, phone" loading="lazy"></a></section>`;
+document.getElementById('presets').innerHTML = PRESETS.map(([s, t, m, l, n, d]) => card(`${A}?t=${t}&m=${m}&l=${l}`, 'all3-' + s, n, d, `<span class="dials">T${t} M${m} L${l}</span>`)).join('');
+document.getElementById('mixes').innerHTML = [
+  ['mix-1-2-mission-lanes', 'Mission Control + Two Lanes', 'Mission Control frame (runs, right rail) with the chat split into Planner/Executor lanes.'],
+  ['mix-1-4-mission-terminal', 'Mission Control + Terminal', 'Three tmux panes: runs, chat, control rail with ASCII round tracker and meters. Ctrl+K palette.'],
+  ['mix-2-4-lanes-terminal', 'Two Lanes + Terminal', 'Terminal look, chat in two lanes with a round spine. Status drawer at the bottom.'],
+].map(([f, t, d]) => card(f + '.html', f, t, d)).join('');
+document.getElementById('orig').innerHTML = [
   ['1-mission-control', 'Mission Control', 'Three columns. Right rail is always on: round tracker, context meters, live activity, services, side threads.'],
   ['2-two-lanes', 'Two Lanes', 'Planner on the left, Executor on the right, one row per round. Your messages span the middle.'],
   ['4-terminal', 'Terminal / TUI', 'tmux-style panes, status line, keyboard shortcuts and a :command palette (Ctrl+K; press b for a side thread).'],
-  ['mix-1-2-mission-lanes', 'Mix: Mission Control + Two Lanes', 'Mission Control frame (runs, right rail) with the chat split into Planner/Executor lanes. Click a card for its side thread.'],
-  ['mix-1-4-mission-terminal', 'Mix: Mission Control + Terminal', 'Three tmux panes: runs, chat, control rail with ASCII round tracker and meters. Ctrl+K palette, b opens a thread.'],
-  ['mix-1-2-4-all-three', 'Mix: All Three', 'Terminal look, Mission Control panes (runs · chat · control rail) with the chat in Planner/Executor lanes. Ctrl+K palette, b opens a thread.'],
-  ['mix-2-4-lanes-terminal', 'Mix: Two Lanes + Terminal', 'Terminal look, chat in two lanes with a round spine. Status drawer at the bottom (click ▴ status), Ctrl+K palette.'],
-];
-document.getElementById('list').innerHTML = D.map(([f, t, d], i) => `<section class="card">
-  <div class="info"><h2>${t}</h2><span style="color:#6A6862">${d}</span><a class="open" href="${f}.html">Open</a></div>
-  <a href="${f}.html"><img src="shots/${f}-desktop.png" alt="${t}, desktop" loading="lazy"></a>
-  <a href="${f}.html"><img src="shots/${f}-phone.png" alt="${t}, phone" loading="lazy"></a></section>`).join('');
+].map(([f, t, d]) => card(f + '.html', f, t, d)).join('');
 </script>
 </body></html>

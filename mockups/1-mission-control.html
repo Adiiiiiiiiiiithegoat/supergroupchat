@@ -7,7 +7,7 @@
   --planner:#7A4FD6; --executor:#0F8A6A; --aditya:#2F6FEB; --ok:#0F8A6A; --warn:#C27A12; --bad:#C2412D; --code:#F0F2F5; }
 * { box-sizing: border-box; } html, body { height: 100%; margin: 0; }
 body { font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
-button { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button { color: var(--text); font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 code { font: 12.5px ui-monospace, Consolas, monospace; background: var(--code); padding: 1px 5px; border-radius: 4px; }
 .app { display: grid; grid-template-columns: 230px 1fr 340px; height: 100%; }
@@ -64,7 +64,12 @@ code { font: 12.5px ui-monospace, Consolas, monospace; background: var(--code); 
   .tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .top .path, .hide-sm { display: none; } .feed { padding: 12px; }
 }
-</style></head><body>
+:root { --native: light; color-scheme: light; }
+:root[data-theme=dark] { --bg:#111318; --panel:#181B21; --line:#2A2E36; --text:#E4E6EB; --muted:#9097A3; --accent:#5B8DEF; --accent-soft:#1E2A44;
+  --planner:#A98BF0; --planner-bg:#221C33; --executor:#3DBE98; --executor-bg:#122A23; --aditya:#6E9BF5; --ok:#3DBE98; --bad:#EF7A68; --warn:#E0A040; --code:#22262E; color-scheme: dark; }
+</style>
+<script src="theme.js"></script>
+</head><body>
 <div class="app">
   <nav class="runs" id="runs"></nav>
   <main class="center">

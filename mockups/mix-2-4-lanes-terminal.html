@@ -42,20 +42,25 @@ code { color: var(--ok); }
 .meter { white-space: pre; } .meter .f { color: var(--c); } .meter .e { color: var(--line); }
 .prompt { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding: 8px 18px; }
 .prompt span { color: var(--me); white-space: nowrap; } .prompt input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: none; }
-.bar { display: flex; background: var(--accent); color: #0E1013; font-weight: 700; white-space: nowrap; overflow-x: auto; }
-.bar span { padding: 2px 10px; } .bar span:nth-child(2n) { background: #4B8FCB; } .bar .sp { flex: 1; background: none !important; }
+.bar { display: flex; background: var(--accent); color: var(--on-accent); font-weight: 700; white-space: nowrap; overflow-x: auto; }
+.bar span { padding: 2px 10px; } .bar span:nth-child(2n) { background: var(--accent2); } .bar .sp { flex: 1; background: none !important; }
 .side { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); background: var(--bg); border-left: 1px solid var(--accent); display: none; flex-direction: column; z-index: 4; }
 .side.open { display: flex; } .side .t { padding: 5px 14px; border-bottom: 1px solid var(--line); background: var(--pane); display: flex; gap: 8px; color: var(--dim); } .side .t b { color: var(--accent); }
 .palette { position: fixed; left: 50%; top: 80px; transform: translateX(-50%); width: min(520px, 92vw); background: var(--pane); border: 1px solid var(--accent); box-shadow: 0 20px 60px #000; display: none; z-index: 5; }
 .palette.open { display: block; } .palette input { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; padding: 10px 12px; outline: none; }
-.palette div { padding: 5px 12px; color: var(--dim); } .palette div.sel { background: #1E2430; color: var(--text); } .palette div i { float: right; font-style: normal; }
+.palette div { padding: 5px 12px; color: var(--dim); } .palette div.sel { background: var(--sel); color: var(--text); } .palette div i { float: right; font-style: normal; }
 .rnd { display: none; color: var(--accent); text-align: center; margin-top: 10px; }
 @media (max-width: 760px) {
   .legend, .spine, .row .empty { display: none; } .row { grid-template-columns: 1fr; } .rnd { display: block; }
   .lane-p .blk { margin-right: 24px; } .lane-e .blk { margin-left: 24px; } .lane-e { padding-top: 0 !important; }
   .scroll { padding: 4px 10px 12px; } body { font-size: 12.5px; } .drawer .grid { grid-template-columns: 1fr; height: 220px; }
 }
-</style></head><body>
+:root { --native: dark; --sel: var(--sel); --on-accent: #0E1013; --accent2: var(--accent2); color-scheme: dark; }
+:root[data-theme=light] { --bg:#FAFAF7; --pane:#F0F0EB; --line:#D9D9D0; --text:#1F2328; --dim:#6B7078; --me:#9A6700; --planner:#8250DF; --executor:#127B82;
+  --ok:#2E7D32; --bad:#C62828; --accent:#0969DA; --warn:#9A6700; --sel:#E3E8F1; --on-accent:#FFFFFF; --accent2:#0757B5; color-scheme: light; }
+</style>
+<script src="theme.js"></script>
+</head><body>
 <div class="tabs" id="tabs"></div>
 <div class="legend"><span class="p">◆ planner · opus-5.5</span><span class="m">round</span><span class="e">sonnet-5.5 · executor ◆</span></div>
 <div class="scroll" id="sc"></div>
