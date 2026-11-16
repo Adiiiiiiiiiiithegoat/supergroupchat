@@ -118,7 +118,7 @@
 - [x] Planner rollover at PLANNER_ROLLOVER_TOKENS (120k): handoff notes, then a fresh session
 - [ ] Watch one real run through a rollover and a cold start; check the notes the Planner writes
 
-## UI redesign
+## UI redesign 2: terminal look
 - [x] 8 static mockups with fake data; final one is mockups/index.html
 - [x] Shortlist: Mission Control, Two Lanes, Terminal; other 5 deleted
 - [x] Three mixes: Mission+Lanes, Mission+Terminal, Lanes+Terminal
