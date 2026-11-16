@@ -122,6 +122,7 @@
 - [x] 8 static mockups with fake data in mockups/ (open mockups/index.html)
 - [x] Shortlist: Mission Control, Two Lanes, Terminal; other 5 deleted
 - [x] Three mixes: Mission+Lanes, Mission+Terminal, Lanes+Terminal
+- [x] Mix of all three (terminal panes + control rail + lanes)
 - [ ] Pick a direction (or a mix) from the mockups
 - [ ] Rebuild frontend/index.html in the chosen direction, all current features kept
 

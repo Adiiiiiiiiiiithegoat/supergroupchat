@@ -14,7 +14,7 @@ h1 { margin: 0 0 4px; } .lead { color: #6A6862; margin: 0 0 28px; }
 @media (max-width: 700px) { .card { grid-template-columns: 1fr 110px; } }
 </style></head><body><main>
 <h1>supergroupchat · UI mockups</h1>
-<p class="lead">Static, fake data, nothing is wired up. The same run is shown in all six. Click a screenshot or “Open” to try the live page (side threads, folds and sheets are clickable).</p>
+<p class="lead">Static, fake data, nothing is wired up. The same run is shown in all seven. Click a screenshot or “Open” to try the live page (side threads, folds and sheets are clickable).</p>
 <div id="list"></div>
 </main>
 <script>
@@ -24,6 +24,7 @@ const D = [
   ['4-terminal', 'Terminal / TUI', 'tmux-style panes, status line, keyboard shortcuts and a :command palette (Ctrl+K; press b for a side thread).'],
   ['mix-1-2-mission-lanes', 'Mix: Mission Control + Two Lanes', 'Mission Control frame (runs, right rail) with the chat split into Planner/Executor lanes. Click a card for its side thread.'],
   ['mix-1-4-mission-terminal', 'Mix: Mission Control + Terminal', 'Three tmux panes: runs, chat, control rail with ASCII round tracker and meters. Ctrl+K palette, b opens a thread.'],
+  ['mix-1-2-4-all-three', 'Mix: All Three', 'Terminal look, Mission Control panes (runs · chat · control rail) with the chat in Planner/Executor lanes. Ctrl+K palette, b opens a thread.'],
   ['mix-2-4-lanes-terminal', 'Mix: Two Lanes + Terminal', 'Terminal look, chat in two lanes with a round spine. Status drawer at the bottom (click ▴ status), Ctrl+K palette.'],
 ];
 document.getElementById('list').innerHTML = D.map(([f, t, d], i) => `<section class="card">
