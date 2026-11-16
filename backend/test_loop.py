@@ -399,6 +399,19 @@ async def test_planner_can_ask_for_a_fresh_executor():
     assert [m["meta"]["new_session"] for m in ex] == [True, True]
 
 
+async def test_round_cap_pauses_and_resume_grants_more():
+    r, t = new_run()
+    db.update_run(r, round=main.MAX_ROUNDS)  # an old run that used up its rounds
+    await main.post(r, t, "planner", "next\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    await drive_with(r)  # cap hit: no executor turn, paused (not a dead end)
+    assert db.get_run(r)["status"] == "paused" and "Resume for" in db.all_(
+        "SELECT content FROM messages WHERE run_id=? ORDER BY id", r)[-1]["content"]
+    script[:] = [("executor", {"text": "did it"}), ("planner", {"text": "ok\nSTATUS: DONE"})]
+    await main.control(r, "resume")
+    await main.drivers[r]
+    assert not script and db.get_run(r)["round"] == main.MAX_ROUNDS + 1 and db.get_run(r)["status"] == "done"
+
+
 async def run_all():
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

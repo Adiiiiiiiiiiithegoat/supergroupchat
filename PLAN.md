@@ -110,6 +110,8 @@
 - [x] Per-message token counts (ctx · read) in the card header
 - [x] Executor does cloud setup itself (vercel, neonctl, curl allowed; Aditya only logs in)
 - [x] Strip ANSI colour codes from service logs
+- [x] Round cap pauses instead of ending the run; each Resume grants MAX_ROUNDS more
+- [ ] Side threads: re-state 'side thread, run state' every turn, no STATUS line, 'Send to main' button
 
 ## Later
 - [ ] Live activity view: Executor tool calls with their output, terminal-style

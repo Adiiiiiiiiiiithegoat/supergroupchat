@@ -471,10 +471,12 @@ async def drive(run_id):
                     await post(run_id, thread["id"], "system", "Planner needs Aditya. Reply, then Resume.")
                     await set_run(run_id, status="paused")
                 break
-            if db.get_run(run_id)["round"] >= MAX_ROUNDS:
+            run = db.get_run(run_id)
+            if run["round"] - run["cap_base"] >= MAX_ROUNDS:  # a runaway guard, not an end: Resume grants MAX_ROUNDS more
                 want_loop[run_id] = False
-                await post(run_id, thread["id"], "system", f"Round cap ({MAX_ROUNDS}) reached; loop stopped.")
-                await set_run(run_id, status="stopped")
+                await post(run_id, thread["id"], "system",
+                           f"{MAX_ROUNDS} rounds since the last Resume; paused. Resume for {MAX_ROUNDS} more.")
+                await set_run(run_id, status="paused")
                 break
             if not await executor_step(run_id, thread, strip_status(last["content"]), fresh=wants_fresh(last["content"])):
                 want_loop[run_id] = False
@@ -843,6 +845,7 @@ async def control(run_id: int, action: str):
         if want_loop.get(run_id):
             raise HTTPException(409, "already running")
         await cancel_auto_resume(run_id)
+        await set_run(run_id, cap_base=db.get_run(run_id)["round"])  # Aditya's press restarts the round count
         if action == "start":
             await post(run_id, main["id"], "system",
                        "Aditya pressed Start. Write the first instruction for the Executor now.", {"to_planner": True})

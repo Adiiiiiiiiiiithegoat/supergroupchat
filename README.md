@@ -122,7 +122,7 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 | Key | Default | Meaning |
 |---|---|---|
 | `PORT` | `8787` | HTTP port (127.0.0.1 only) |
-| `MAX_ROUNDS` | `15` | Round cap per run |
+| `MAX_ROUNDS` | `15` | Rounds per Start/Resume before the loop pauses (Resume grants that many more) |
 | `DEFAULT_WORKSPACE` | | Folder suggested for new runs |
 | `KEEP_WARM_HOURS` | `8` | How long after a run's last message to keep pinging its sessions so the prompt cache stays warm (`0` = off) |
 | `SKIP_STARTUP_CHECK` | `0` | `1` skips the startup CLAUDE.md-exclusion self-check (one short Planner turn) |

@@ -906,7 +906,7 @@ function renderHeader() {
   const labels = ['Discuss', s === 'paused' ? 'Building · paused' : 'Building', s === 'stopped' ? 'Stopped' : 'Done'];
   $('stepper').replaceChildren(...labels.flatMap((l, i) => [
     ...(i ? [el('span', 'step-sep')] : []), el('span', 'step' + (i < phase ? ' done' : i === phase ? ' current' : ''), l)]));
-  $('roundText').textContent = `Round ${run.round}/${cfg.max_rounds}`;
+  $('roundText').textContent = `Round ${run.round}/${run.cap_base + cfg.max_rounds}`;
   $('statusPill').replaceChildren(el('span', `dot s-${s}`), STATUS[s]);
   const [label, action] = s === 'discussing' ? ['Start building', 'start']
     : s === 'running' ? (pausing ? ['Pausing…', null] : ['Pause', 'pause'])
