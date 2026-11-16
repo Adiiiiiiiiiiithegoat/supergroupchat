@@ -222,6 +222,10 @@ The tunnel "supergroupchat" is remotely managed. Its ingress (`groupchat.solutio
 - Claude Code's prompt cache lasts an hour. Resuming a session after that re-writes its whole context at 2x the
   input price. So the Executor resumes its session only while the cache is warm (under about 55 min since its
   last turn) and starts a fresh session otherwise.
+- **Cold Planner:** once the Planner's context is over ~40k tokens, a cold session is replaced by a fresh one too
+  (side threads included). It starts from the Planner's own handoff notes, which its first keep-alive after new
+  chat asks it to write while still warm, plus the chat since those notes. With no notes yet (laptop asleep, usage
+  limit) it gets all of Aditya's messages and the most recent ~15k tokens of chat. Smaller contexts just resume.
 - **Keep-alives:** one-line turns refresh warm sessions every ~50 min until `KEEP_WARM_HOURS` after the run's last
   message.
 - **`EXECUTOR: FRESH`:** when the next task has nothing to do with the Executor's recent work, the Planner adds this

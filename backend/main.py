@@ -83,7 +83,22 @@ speaking: dict[int, dict] = {}  # thread_id -> {role, since, tool, perm}, so a r
 perm_waits: dict[str, asyncio.Future] = {}  # permission request id -> Aditya's answer ("allow" | "always" | "deny")
 # Claude Code keeps prompt cache for an hour; resuming a session after that re-writes its whole context at 2x input
 # price (chessy: four cold resumes cost a third of the Executor's spend), so the Executor starts fresh instead.
-EXECUTOR_WARM_SECS = 55 * 60
+WARM_SECS = 55 * 60
+# The Planner does the same once its context is big enough for the re-write to hurt: a cold session is replaced by a
+# fresh one seeded with its own handoff notes (written on its first keep-alive after a turn, while still warm) plus
+# the chat since. Below PLANNER_FRESH_CTX the seed would cost about what the re-write does, so it just resumes.
+PLANNER_FRESH_CTX = 40_000  # tokens
+SEED_CHARS = 60_000  # ~15k tokens of recent chat in the seed; Aditya's older messages are kept on top of this
+HANDOFF_PROMPT = (
+    "[Keep-alive from sgc. No tools. If this session later goes cold, a fresh Planner session takes over from the notes "
+    "you write now plus the chat messages that come after them, with none of your current memory. Write those handoff "
+    "notes: what Aditya wants (quote his exact words where they matter), decisions made and why, what is built and "
+    "verified so far, what is in progress or broken, the remaining plan in order, what you learned about the codebase "
+    "that would be costly to rediscover (key files, commands, gotchas), and anything you were about to check. Be "
+    "complete and specific rather than short. No STATUS line.]")
+SEED_HEAD = ("[sgc: your previous session went cold, so this is a fresh one and you remember nothing of this run "
+             "directly. Below is what carries over. Trust the workspace over the notes: read the files and `git log` "
+             "before deciding anything that depends on the current state of the code.]")
 # Keep-alive: a one-line turn reads the whole context from cache, which restarts its hour (tested: 89k read, 1k written,
 # 19 out, same session; ~$0.03 on Opus vs ~$0.71 to re-write that context cold). Pings only go to a session that is
 # still warm, every ~50 min, until KEEP_WARM_HOURS after the run's last message; then it's left to go cold.
@@ -269,11 +284,17 @@ async def ping(run, role):
     lock = session_locks.setdefault(sid, asyncio.Lock())
     if lock.locked():  # a real turn is using it, which keeps it warm anyway
         return
+    # the Planner's first ping after new chat doubles as its handoff notes, in case the session goes cold later
+    newest = db.one("SELECT max(id) AS n FROM messages WHERE thread_id=?", db.main_thread(run["id"])["id"])["n"] or 0
+    notes = (role == "planner" and planner_ctx(run) >= PLANNER_FRESH_CTX
+             and newest > json.loads(run["planner_handoff"] or '{"seen": 0}')["seen"])
     async with lock:
-        res = await run_turn(role, PING_PROMPT, run["workspace"], resume=sid, **turn_settings(run, role),
-                             on_proc=lambda p: jobs.assign(run["id"], p.pid))
+        res = await run_turn(role, HANDOFF_PROMPT if notes else PING_PROMPT, run["workspace"], resume=sid,
+                             **turn_settings(run, role), on_proc=lambda p: jobs.assign(run["id"], p.pid))
     if res.get("session_id") and not res["is_error"]:  # a failed ping refreshed nothing; it's retried while still warm
         touched[res["session_id"]] = time.time()
+        if notes and res["text"].strip():
+            db.update_run(run["id"], planner_handoff=json.dumps({"seen": newest, "text": res["text"]}))
     u = res.get("usage") or {}
     print(f"[sgc] keep-alive run {run['id']} {role}: {u.get('ctx', 0) // 1000}k context, "
           f"{'error: ' + res['text'][:120] if res['is_error'] else 'ok'}", flush=True)
@@ -380,13 +401,62 @@ async def resume_loop(run_id):
     kick(run_id)
 
 
+def planner_ctx(run):
+    """Context size (tokens) of the main Planner's last turn; 0 if unknown."""
+    m = db.one("SELECT * FROM messages WHERE thread_id=? AND role='planner' ORDER BY id DESC LIMIT 1",
+               db.main_thread(run["id"])["id"])
+    return ((m or {"meta": {}})["meta"].get("usage") or {}).get("ctx") or 0
+
+
+def planner_cold(run):
+    """True when resuming the Planner's session would re-write a big context: start fresh from planner_seed() instead."""
+    t = run["planner_session"] and last_used(run, "planner")
+    return bool(t) and time.time() - t >= WARM_SECS and planner_ctx(run) >= PLANNER_FRESH_CTX
+
+
+def planner_seed(run, before=None):
+    """What a fresh Planner session starts from: its handoff notes, then the main-thread chat since them (up to message
+    id `before`). Without notes (asleep or limit-paused before the first keep-alive) it's the chat alone."""
+    note = json.loads(run["planner_handoff"] or "null") or {"seen": 0, "text": ""}
+    msgs = db.all_("SELECT * FROM messages WHERE thread_id=? AND id>? AND id<? AND role IN ('aditya','planner','executor') "
+                   "ORDER BY id", db.main_thread(run["id"])["id"], note["seen"], before or 1 << 62)
+    n, size = 0, 0
+    for m in reversed(msgs):  # as many of the newest messages as fit, always at least one
+        size += len(m["content"])
+        if n and size > SEED_CHARS:
+            break
+        n += 1
+    recent = msgs[len(msgs) - n:]
+    older = [m for m in msgs[:len(msgs) - n] if m["role"] == "aditya"]  # his words are the requirements: never dropped
+
+    def fmt(m, cap=None):
+        who = {"aditya": "Aditya", "planner": "Planner (you)",
+               "executor": f"Executor report (round {m['meta'].get('round')})"}[m["role"]]
+        return f"{who}: {m['content'][:cap]}" + att_note(run["workspace"], m["meta"].get("attachments"), "Attached")
+
+    parts = [SEED_HEAD]
+    if note["text"]:
+        parts.append("Your handoff notes, written before the session went cold:\n\n" + note["text"])
+    if older:
+        parts.append("Earlier messages from Aditya (the replies in between are left out):\n\n"
+                     + "\n\n".join(fmt(m, 4000) for m in older))
+    if recent:
+        parts.append(("The chat since those notes" if note["text"] else "The most recent chat") + ":\n\n"
+                     + "\n\n".join(map(fmt, recent)))
+    return "\n\n---\n\n".join(parts) + "\n\n---\n\nNew for you now:\n\n"
+
+
 async def planner_step(run_id, thread, pending):
     run = db.get_run(run_id)
     prompt = planner_prompt(pending, run["workspace"])
+    cold = planner_cold(run)
+    if cold:
+        prompt = planner_seed(run, pending[0]["id"]) + prompt
     if run["status"] == "discussing":  # the system prompt alone didn't stop early instructions
         prompt = PLANNING_NOTE + prompt
-    res = await agent_turn(run_id, thread["id"], "planner", prompt, resume=run["planner_session"])
-    if res["session_id"]:
+    res = await agent_turn(run_id, thread["id"], "planner", prompt, resume=None if cold else run["planner_session"])
+    # a fresh session whose first turn failed may hold nothing: keep the old id so the retry is seeded again
+    if res["session_id"] and not (cold and (res["is_error"] or res["limited"] or res["model_error"])):
         await set_run(run_id, planner_session=res["session_id"])
     if res["model_error"]:  # inputs stay pending, so Resume with another model retries them
         await post_model_error(run_id, thread["id"], "Planner", res)
@@ -402,14 +472,14 @@ async def planner_step(run_id, thread, pending):
     status = parse_status(res["text"])
     await post(run_id, thread["id"], "planner", res["text"],
                {"status": status, "tools": res["tools"], "steps": res["steps"], "model": res["model"], "usage": res.get("usage"),
-                "seen": pending[-1]["id"]})
+                "seen": pending[-1]["id"], "new_session": cold})
     return status
 
 
 def executor_resume(run):
     """The Executor's session while its prompt cache is still warm (keep-alives count), else None (fresh session)."""
     t = run["executor_session"] and last_used(run, "executor")
-    return run["executor_session"] if t and time.time() - t < EXECUTOR_WARM_SECS else None
+    return run["executor_session"] if t and time.time() - t < WARM_SECS else None
 
 
 async def executor_step(run_id, thread, instruction, fresh=False):
@@ -824,13 +894,16 @@ def for_main(text):
 async def branch_turn(run_id, thread, text):
     try:
         run = db.get_run(run_id)
-        prompt, resume, fork = f"Aditya: {text}", thread["planner_session"], False
+        prompt, resume, fork, seeded = f"Aditya: {text}", thread["planner_session"], False, False
         if not resume:  # first turn: fork the main planner so the side thread doesn't pollute it
             parent = db.one("SELECT * FROM messages WHERE id=?", thread["parent_message_id"])
-            resume, fork = run["planner_session"], True
             prompt = f"Aditya clicked this {parent['role']} message to ask about it:\n\n> {parent['content'][:4000]}\n\n{prompt}"
+            if planner_cold(run):  # a fork of a cold session re-writes all of it too: fresh session, same seed
+                prompt, seeded = planner_seed(run) + prompt, True
+            else:
+                resume, fork = run["planner_session"], True
         res = await agent_turn(run_id, thread["id"], "planner", branch_note(run) + prompt, resume=resume, fork=fork)
-        if res["session_id"]:
+        if res["session_id"] and not (seeded and (res["is_error"] or res["limited"] or res["model_error"])):
             db.conn.execute("UPDATE threads SET planner_session=? WHERE id=?", (res["session_id"], thread["id"]))
         if res["model_error"]:
             await post_model_error(run_id, thread["id"], "Planner", res)

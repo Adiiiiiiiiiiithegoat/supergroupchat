@@ -399,6 +399,54 @@ async def test_planner_can_ask_for_a_fresh_executor():
     assert [m["meta"]["new_session"] for m in ex] == [True, True]
 
 
+async def test_cold_planner_starts_fresh_from_handoff_notes():
+    r, t = new_run()
+    big, said = {"ctx": 150_000}, lambda text: main.post(r, t, "aditya", text)
+    await said("build chess")
+    await drive_with(r, ("planner", {"text": "plan\nSTATUS: NEED_ADITYA", "session_id": "pl-1", "usage": big}), loop=False)
+    seen = []
+
+    async def ping_turn(role, prompt, cwd, **kw):
+        seen.append(prompt)
+        return {"text": "NOTES: chess, dark green board", "session_id": kw["resume"], "is_error": False}
+
+    main.run_turn = ping_turn
+    try:
+        await main.ping(db.get_run(r), "planner")  # first keep-alive after new chat: handoff notes
+        await main.ping(db.get_run(r), "planner")  # nothing new since: a plain ping
+    finally:
+        main.run_turn = fake_turn
+    assert seen == [main.HANDOFF_PROMPT, main.PING_PROMPT] and "dark green" in db.get_run(r)["planner_handoff"]
+    await said("add a clock")
+    resumes.clear()
+    await drive_with(r, ("planner", {"text": "clock it is\nSTATUS: NEED_ADITYA", "session_id": "pl-1", "usage": big}), loop=False)
+    assert resumes == [("planner", "pl-1")] and "NOTES" not in prompts[0]  # warm: same session, no seed
+    main.touched["pl-1"] = time.time() - 2 * 3600
+    await said("and sounds")
+    resumes.clear()
+    await drive_with(r, ("planner", LIMITED), loop=False)  # cold, and the fresh session's first turn fails
+    assert resumes == [("planner", None)] and db.get_run(r)["planner_session"] == "pl-1"  # so the retry is seeded again
+    resumes.clear()
+    await drive_with(r, ("planner", {"text": "ok\nSTATUS: NEED_ADITYA", "session_id": "pl-2", "usage": {"ctx": 9000}}), loop=False)
+    seed, new = prompts[0].split("New for you now:")
+    assert resumes == [("planner", None)] and db.get_run(r)["planner_session"] == "pl-2"
+    assert "NOTES: chess" in seed and "Aditya: add a clock" in seed and "Planner (you): clock it is" in seed
+    assert "build chess" not in seed and "Aditya: and sounds" in new and "and sounds" not in seed  # notes cover the old chat
+    assert db.all_("SELECT * FROM messages WHERE run_id=? AND role='planner'", r)[-1]["meta"]["new_session"]
+    main.touched["pl-2"] = time.time() - 2 * 3600  # cold again, but small: the re-write is cheap, keep its memory
+    await said("thanks")
+    resumes.clear()
+    await drive_with(r, ("planner", {"text": "np\nSTATUS: NEED_ADITYA", "session_id": "pl-2"}), loop=False)
+    assert resumes == [("planner", "pl-2")]
+    db.update_run(r, planner_handoff=None)  # no notes (asleep before the first ping): his words survive the cut
+    old, main.SEED_CHARS = main.SEED_CHARS, 10
+    try:
+        seed = main.planner_seed(db.get_run(r))
+    finally:
+        main.SEED_CHARS = old
+    assert "Aditya: build chess" in seed and "Planner (you): np" in seed and "clock it is" not in seed
+
+
 async def test_round_cap_pauses_and_resume_grants_more():
     r, t = new_run()
     db.update_run(r, round=main.MAX_ROUNDS)  # an old run that used up its rounds

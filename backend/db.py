@@ -34,7 +34,8 @@ for col in ("auto_resume_at REAL",  # unix seconds; dbs created before auto-resu
             "mcp_servers TEXT",  # JSON list of MCP server names the Executor loads; NULL = none
             "name TEXT",  # display name; NULL = the workspace folder name
             "executor_bypass INTEGER NOT NULL DEFAULT 1",  # 1 = bypassPermissions (Aditya's terminal), 0 = ask
-            "cap_base INTEGER NOT NULL DEFAULT 0"):  # round at the last Start/Resume; the cap counts from here
+            "cap_base INTEGER NOT NULL DEFAULT 0",  # round at the last Start/Resume; the cap counts from here
+            "planner_handoff TEXT"):  # JSON {seen: message id, text}: the Planner's notes for a fresh session after a cold one
     try:
         conn.execute(f"ALTER TABLE runs ADD COLUMN {col}")
     except sqlite3.OperationalError:
