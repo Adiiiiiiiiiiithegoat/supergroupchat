@@ -14,7 +14,7 @@
 :root {
   --bg: #FAFAF7; --pane: #F0F0EB; --raised: #FFFFFF; --line: #D9D9D0; --text: #1F2328; --dim: #5F646C; --sel: #E3E8F1;
   --me: #8A5C00; --planner: #8250DF; --executor: #0F6E75; --ok: #2E7D32; --bad: #C62828; --warn: #8A5C00;
-  --accent: #0969DA; --accent2: #0757B5; --on-accent: #FFFFFF; --warn-bg: #FBEFD5; --warn-ink: #5C3D00;
+  --accent: #0969DA; --accent2: #0757B5; --on-accent: #FFFFFF; --warn-bg: #FBEFD5; --warn-ink: #5C3D00; --scroll: #C2C2B8; --scroll-hover: #8F8F86;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
   --shadow: 0 12px 40px rgb(0 0 0 / .18); color-scheme: light;
 }
@@ -22,14 +22,14 @@
   :root:not([data-theme="light"]) {
     --bg: #0E1013; --pane: #14171C; --raised: #1A1E25; --line: #2A2F38; --text: #D6DAE1; --dim: #8A93A3; --sel: #1E2430;
     --me: #E5C07B; --planner: #C678DD; --executor: #56B6C2; --ok: #98C379; --bad: #E06C75; --warn: #D19A66;
-    --accent: #61AFEF; --accent2: #4B8FCB; --on-accent: #0E1013; --warn-bg: #2B2214; --warn-ink: #F0C987;
+    --accent: #61AFEF; --accent2: #4B8FCB; --on-accent: #0E1013; --warn-bg: #2B2214; --warn-ink: #F0C987; --scroll: #353B46; --scroll-hover: #5E6676;
     --shadow: 0 16px 50px rgb(0 0 0 / .6); color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0E1013; --pane: #14171C; --raised: #1A1E25; --line: #2A2F38; --text: #D6DAE1; --dim: #8A93A3; --sel: #1E2430;
   --me: #E5C07B; --planner: #C678DD; --executor: #56B6C2; --ok: #98C379; --bad: #E06C75; --warn: #D19A66;
-  --accent: #61AFEF; --accent2: #4B8FCB; --on-accent: #0E1013; --warn-bg: #2B2214; --warn-ink: #F0C987;
+  --accent: #61AFEF; --accent2: #4B8FCB; --on-accent: #0E1013; --warn-bg: #2B2214; --warn-ink: #F0C987; --scroll: #353B46; --scroll-hover: #5E6676;
   --shadow: 0 16px 50px rgb(0 0 0 / .6); color-scheme: dark;
 }
 
@@ -46,6 +46,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .danger { color: var(--bad); }
 input, textarea, select { background: var(--bg); border: 1px solid var(--line); padding: 5px 8px; min-width: 0; }
 [hidden] { display: none !important; }
+/* scrollbars: thin, no track or arrows, square thumb that brightens on hover, like a terminal pane */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { background: var(--scroll); border: 2px solid transparent; background-clip: padding-box; min-height: 24px; }
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--scroll-hover); }
+@supports (-moz-appearance: none) { * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; } }
 svg { width: 15px; height: 15px; flex: none; }
 .sp { flex: 1; }
 .mono { font-family: var(--mono); }
