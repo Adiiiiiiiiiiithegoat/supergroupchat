@@ -672,6 +672,11 @@ def index():
     return FileResponse(INDEX)
 
 
+@app.get("/favicon.svg")
+def favicon():  # a real URL, so Chrome's favicon cache stores it (data: icons left the old orange one cached)
+    return FileResponse(os.path.join(ROOT, "frontend", "favicon.svg"), media_type="image/svg+xml")
+
+
 @app.get("/api/config")
 def config():
     return {"max_rounds": MAX_ROUNDS, "default_workspace": DEFAULT_WORKSPACE, "warning": startup_warning,

@@ -61,6 +61,7 @@
 
 ## Desktop polish
 - [x] Tab title + favicon badge for Needs you / Working
+- [x] Favicon served as /favicon.svg so refresh no longer flashes the old orange icon; login mark fixed
 - [x] Per-run ⋯ menu in the sidebar (Archive / Stop / Delete)
 - [x] Date dividers, Copy button on code blocks
 - [x] Keyboard: / composer, Esc closes side thread, Alt+↑/↓ runs; Tab walk all visible with focus rings

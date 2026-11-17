@@ -129,7 +129,7 @@ class Guard:
             return await JSONResponse({"detail": "local only"}, 403)(scope, receive, send)
         if (ws or scope["method"] not in ("GET", "HEAD")) and conn.headers.get("origin") not in ORIGINS:
             status, detail = 403, "bad origin"
-        elif conn.url.path == "/login" or is_local(conn) or session_ok(conn.cookies.get(COOKIE)):
+        elif conn.url.path in ("/login", "/favicon.svg") or is_local(conn) or session_ok(conn.cookies.get(COOKIE)):
             return await self.app(scope, receive, send)
         else:
             status, detail = 401, "login required"
