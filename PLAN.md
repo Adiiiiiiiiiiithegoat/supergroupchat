@@ -96,6 +96,9 @@
 - [x] stop.bat (server tree incl. agents/services + tunnel), message box confirms
 - [x] Desktop shortcuts "Supergroupchat" / "Stop Supergroupchat" with icons replace Supergroupchat.bat
 - [x] Tested: start, second start, stop, bad token + missing backend failure box, log rotation
+- [x] Watcher (start-hidden.pyw watch): restarts a dead/hung server and a dead/unconnected tunnel; one copy only
+- [x] Watcher runs at login (Startup folder shortcut); Stop makes it stand down until next Start/login
+- [x] Tested: killed cloudflared and the server, both back within ~20 s / ~80 s
 
 ## Polish
 - [x] Login code field labelled as the dynamic Python auth code

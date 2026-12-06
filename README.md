@@ -199,6 +199,12 @@ and logs out every session.
 The tunnel "supergroupchat" is remotely managed. Its ingress (`groupchat.solutionhaven.net` →
 `http://localhost:8787`, everything else → 404) is configured in Cloudflare, not in a local file.
 
+- **Always up (watcher):** `pythonw start-hidden.pyw watch` checks every 20 s and restarts the server if it
+  stops answering for ~1 min, and the tunnel if it dies or stays unconnected for 5 min (cloudflared exits for good
+  when DNS isn't up yet, e.g. right after boot or a network switch: that took the site down on 2026-12-06). A
+  "Supergroupchat watcher" shortcut in the Startup folder runs it at login; the desktop Start shortcut also
+  launches it (only one ever runs). Stop writes `data/stopped` so the watcher stands down until the next Start or
+  login. Restarts are logged to `data/logs/watch.log`. It can't help while the laptop sleeps.
 - **Everyday (headless):** the desktop shortcuts run `pythonw start-hidden.pyw` and `pythonw start-hidden.pyw
   stop`. Start skips whatever is already running (it checks ports 8787 and 20241, the tunnel's metrics port),
   waits for both, then opens the site. If either fails, a message box names it and its log. Logs go to
