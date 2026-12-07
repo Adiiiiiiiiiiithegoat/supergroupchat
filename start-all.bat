@@ -9,4 +9,5 @@ if not defined TUNNEL_TOKEN (echo TUNNEL_TOKEN missing from .env & exit /b 1)
 set CF=cloudflared
 where cloudflared >nul 2>&1 || set CF="%ProgramFiles(x86)%\cloudflared\cloudflared.exe"
 start "supergroupchat server" cmd /k "%~dp0run.bat"
-%CF% tunnel --no-autoupdate run --token %TUNNEL_TOKEN%
+rem cloudflared reads TUNNEL_TOKEN from the env set above, so it stays out of process listings
+%CF% tunnel --no-autoupdate run

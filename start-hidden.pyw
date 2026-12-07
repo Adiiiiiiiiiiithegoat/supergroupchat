@@ -95,8 +95,9 @@ def launch(name, env):
     token = env.get("TUNNEL_TOKEN")
     if not token:
         return None
-    return spawn("tunnel.log", [cf, "tunnel", "--no-autoupdate", "--metrics", f"127.0.0.1:{METRICS}",
-                                "run", "--token", token])
+    # cloudflared reads TUNNEL_TOKEN from its env, which keeps the token out of process listings
+    return spawn("tunnel.log", [cf, "tunnel", "--no-autoupdate", "--metrics", f"127.0.0.1:{METRICS}", "run"],
+                 {**os.environ, "TUNNEL_TOKEN": token})
 
 
 def start():
