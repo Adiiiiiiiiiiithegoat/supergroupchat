@@ -18,7 +18,7 @@ from starlette.requests import HTTPConnection
 from . import db
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PUBLIC_ORIGIN = "https://groupchat.solutionhaven.net"
+PUBLIC_ORIGIN = os.getenv("PUBLIC_URL", "https://groupchat.solutionhaven.net").rstrip("/")
 PORT = os.getenv("PORT", "8787")
 ORIGINS = {PUBLIC_ORIGIN, f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}
 COOKIE = "sgc_session"

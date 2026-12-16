@@ -147,6 +147,7 @@ secrets into `.env`. Run it in a normal terminal, because it reads from the keyb
 | `PASSWORD_HASH`, `TOTP_SECRET`, `SESSION_SECRET` | | Written by `python -m backend.auth_setup` |
 | `ALLOW_LOCAL` | `0` | `1` lets requests from this machine (not through the tunnel) skip login |
 | `TUNNEL_TOKEN` | | cloudflared run token, used by `start-all.bat` and `start-hidden.pyw` |
+| `PUBLIC_URL` | `https://groupchat.solutionhaven.net` | The tunnel's public hostname: the allowed `Origin`, and what Start opens |
 
 Agent behaviour lives in `prompts/planner.md` and `prompts/executor.md`. Sessions snapshot their system prompt,
 so edits there only affect **new** runs.
@@ -184,7 +185,7 @@ and logs out every session.
 - Every route and the websocket need a session, except `GET/POST /login`. Sessions last 7 days and are stored
   hashed in the `sessions` table. **Log out** deletes yours, and `DELETE FROM sessions` in `data/sgc.db` ends all
   of them.
-- POSTs and the websocket must send `Origin` = `https://groupchat.solutionhaven.net`, `http://localhost:<PORT>`
+- POSTs and the websocket must send `Origin` = `PUBLIC_URL`, `http://localhost:<PORT>`
   or `http://127.0.0.1:<PORT>`.
 - 5 failed logins from one IP in 15 minutes lock that IP out for 15 minutes. The IP comes from
   `CF-Connecting-IP`, so it's the real client behind the tunnel. Failures are printed and appended to
@@ -215,6 +216,24 @@ The tunnel "supergroupchat" is remotely managed. Its ingress (`groupchat.solutio
 - **Always-on tunnel** (admin terminal, not installed by default): `cloudflared service install <TUNNEL_TOKEN>`.
   That service covers only the tunnel; the server still needs to be started. Remove it with
   `cloudflared service uninstall`.
+
+### Your own copy (another machine, same domain)
+
+Each copy needs its **own** tunnel and hostname; never reuse someone else's token (two connectors on one tunnel
+split traffic between both laptops). Anyone with a Cloudflare account role that can manage tunnels and DNS on
+`solutionhaven.net` (e.g. Administrator, or Cloudflare Zero Trust + DNS) does this themselves:
+
+1. Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared. Name it after yourself, e.g. `sgc-<name>`.
+2. Copy the token from the install command (the long `eyJ...` string). Don't run the command. Put it in your
+   `.env` as `TUNNEL_TOKEN=`.
+3. Next → Public hostname: subdomain e.g. `<name>-groupchat`, domain `solutionhaven.net`, type HTTP, URL
+   `localhost:8787`. Save. Cloudflare creates the DNS record.
+4. In `.env`, set `PUBLIC_URL=https://<name>-groupchat.solutionhaven.net` (without it every POST and the websocket
+   are refused as a bad Origin), then `python -m backend.auth_setup` for your own login.
+5. `start-all.bat`. The site is live once the tunnel window shows "Registered tunnel connection".
+
+If the dashboard has no Create button or the hostname step can't pick `solutionhaven.net`, your role lacks the
+permission: ask the account owner to raise it (Members → your role), not to make the tunnel for you.
 
 ## Feature details
 

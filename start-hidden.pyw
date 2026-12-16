@@ -19,7 +19,6 @@ import webbrowser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LOGS = os.path.join(ROOT, "data", "logs")
-SITE = "https://groupchat.solutionhaven.net"
 METRICS = 20241
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW: a hidden console, which agent subprocesses inherit instead of popping their own
 MAX_LOG = 5 * 1024 * 1024
@@ -130,7 +129,7 @@ def start():
         box("\n".join(f"The {n} failed to start (the watcher keeps retrying).\nLog: {os.path.join(LOGS, logs[n])}\n"
                       for n in sorted(pending)), error=True)
     else:
-        webbrowser.open(SITE)
+        webbrowser.open(env.get("PUBLIC_URL") or "https://groupchat.solutionhaven.net")
 
 
 def note(msg):

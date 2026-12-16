@@ -43,6 +43,7 @@
 - [x] Tunnel "supergroupchat" + ingress via API, proxied CNAME groupchat
 - [x] cloudflared installed, start-all.bat
 - [x] Verify login page, rejected API/websocket, dashboard untouched
+- [x] PUBLIC_URL in .env so a second copy can run its own tunnel + hostname; README steps
 - [x] Real login through the tunnel (password + TOTP) end to end
 
 ## UI redesign
