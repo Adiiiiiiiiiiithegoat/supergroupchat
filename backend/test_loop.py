@@ -33,6 +33,15 @@ async def fake_turn(role, prompt, cwd, **kw):
 
 
 main.run_turn = fake_turn
+main.RETRY_WAIT = 0
+real_ensure = main.style.ensure
+
+
+async def fake_ensure(slug):  # the real one may fetch a page and run a turn
+    return None if slug == "opus-4-1" else f"- NOTES FOR {slug}"
+
+
+main.style.ensure = fake_ensure
 
 
 def new_run():
@@ -559,6 +568,170 @@ async def test_cut_off_executor_continues_its_session():
                      ("executor", {"text": "did it", "session_id": "cut-2"}), DONE)
     assert resumes[:2] == [("executor", "cut-1"), ("executor", None)] and prompts[1].startswith(main.CUT_LOST + "do it")
     assert db.get_run(r)["round"] == 1 and db.get_run(r)["executor_session"] == "cut-2"
+
+
+def last_system(r):
+    return [m for m in db.all_("SELECT * FROM messages WHERE run_id=? AND role='system' ORDER BY id", r)][-1]
+
+
+CRASH = {"text": "API Error: 500", "is_error": True, "started": True, "usage": {"read": 5, "written": 1, "out": 2, "ctx": 9}}
+NO_START = {"text": "claude.exe is not compatible with this version of Windows", "is_error": True, "started": False}
+
+
+async def test_crash_retried_once_then_pauses_uncounted():
+    async def fresh_run():
+        r, t = new_run()
+        await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+        resumes.clear()
+        return r, commits(r)
+
+    r, before = await fresh_run()  # mid-turn crash, the retry continues the session and works
+    await drive_with(r, ("executor", {**CRASH, "session_id": "c-1"}), ("executor", {"text": "did it", "session_id": "c-1"}), DONE)
+    assert resumes[:2] == [("executor", None), ("executor", "c-1")] and prompts[1].startswith(main.CUT_SAME)
+    assert prompts[1].count("[Round 1.") == 1 and db.get_run(r)["round"] == 1 and commits(r) == str(int(before) + 1)
+
+    r, before = await fresh_run()  # crashes twice: paused, not a round, no commit, nothing for the Planner to review
+    await drive_with(r, ("executor", {**CRASH, "session_id": "c-2"}), ("executor", {**CRASH, "session_id": "c-2"}))
+    run = db.get_run(r)
+    assert (run["status"], run["round"], commits(r)) == ("paused", 0, before) and "executor" not in roles(r)
+    assert "crashed twice" in last_system(r)["content"] and last_system(r)["meta"]["usage"]["out"] == 2
+    resumes.clear()
+    await drive_with(r, ("executor", {"text": "did it", "session_id": "c-2"}), DONE)  # Resume continues it
+    assert resumes[0] == ("executor", "c-2") and db.get_run(r)["round"] == 1
+
+    r, before = await fresh_run()  # claude itself didn't start (mid-update): run again as if nothing happened
+    await drive_with(r, ("executor", NO_START), ("executor", {"text": "did it"}), ("planner", NO_START), DONE)
+    assert prompts[1] == prompts[0] and db.get_run(r)["status"] == "done"
+
+    r, before = await fresh_run()  # it crashes after Aditya pressed Pause: no retry, still uncounted
+    pause = lambda cwd, kw: main.want_loop.__setitem__(r, False)
+    await drive_with(r, ("executor", {**CRASH, "session_id": "c-3", "side_effect": pause}))
+    assert (db.get_run(r)["status"], db.get_run(r)["round"]) == ("paused", 0) and "twice" not in last_system(r)["content"]
+
+
+async def test_crash_then_limit_and_pause_then_limit():
+    r, t = new_run()
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    await drive_with(r, ("executor", {**CRASH, "session_id": "c-4"}), ("executor", {**limited_for(60), "session_id": "c-4"}))
+    assert db.get_run(r)["auto_resume_at"] and last_system(r)["meta"]["limit"]  # the retry hit a limit: auto-resume as usual
+    await main.cancel_auto_resume(r)
+    pause = lambda cwd, kw: main.want_loop.__setitem__(r, False)
+    await drive_with(r, ("executor", {**limited_for(60), "session_id": "c-4", "side_effect": pause}))
+    assert db.get_run(r)["auto_resume_at"] is None and r not in main.auto_resumes  # he paused it: it stays paused
+    assert "Resume after the reset" in last_system(r)["content"]
+
+
+async def test_planner_gets_prompting_notes_for_the_executors_model():
+    def go(text, **kw):
+        return ("planner", {"text": f"{text}\nSTATUS: CONTINUE", "session_id": "n-1", "model": "claude-opus-5-6", **kw})
+
+    def end(**kw):
+        return ("planner", {"text": "x\nSTATUS: NEED_ADITYA", "session_id": "n-1", "model": "claude-opus-5-6", **kw})
+
+    r, t = new_run()
+    await main.set_models(r, main.Models(planner_model="opus", executor_model="claude-sonnet-5-6"))
+    await main.post(r, t, "aditya", "plan it")
+    await drive_with(r, end(), loop=False)
+    assert "NOTES FOR" not in prompts[0]  # planning: no instructions yet, so no notes
+    db.update_run(r, status="running")
+    await main.post(r, t, "system", "Start.", {"to_planner": True})
+    ex = ("executor", {"text": "ok", "model": "claude-sonnet-5-6"})
+    await drive_with(r, go("one"), ex, end())
+    assert "Claude Sonnet 5.6" in prompts[0] and "- NOTES FOR sonnet-5-6" in prompts[0]
+    assert "NOTES FOR" not in prompts[2]  # the session already has them
+    assert db.all_("SELECT * FROM messages WHERE run_id=? AND role='planner'", r)[-1]["meta"]["style"] == "sonnet-5-6"
+
+    async def say(text, *turns):
+        await main.post(r, t, "aditya", text)
+        await drive_with(r, *turns)
+        return prompts[0]
+
+    await main.set_models(r, main.Models(planner_model="opus", executor_model="haiku"))  # alias, never run: newest notes
+    assert "NOTES FOR haiku-5-5" in await say("a", end())
+    assert "NOTES FOR" not in await say("b", end())
+    await main.set_models(r, main.Models(planner_model="opus", executor_model="opus"))  # alias the Planner has resolved
+    assert "NOTES FOR opus-5-6" in await say("c", end(is_error=True))
+    assert "NOTES FOR opus-5-6" in await say("d", end())  # the failed turn may not have kept them: sent again
+    await main.set_models(r, main.Models(planner_model="opus", executor_model="claude-opus-4-1"))  # no notes for it
+    assert "NOTES FOR" not in await say("e", end())
+    await main.set_models(r, main.Models(planner_model="opus", executor_model="claude-sonnet-5-6"))
+    main.touched["n-1"] = time.time() - 5 * 3600
+    assert "NOTES FOR sonnet-5-6" in await say("f", end(session_id="n-2", usage={"ctx": 90_000}))
+    main.touched["n-2"] = time.time() - 5 * 3600  # cold: a fresh session needs them again
+    assert "NOTES FOR sonnet-5-6" in await say("g", end(session_id="n-3"))
+
+
+async def test_default_model_resolves_from_history():
+    r, t = new_run()
+    db.conn.execute("DELETE FROM messages WHERE json_extract(meta_json, '$.asked')=''")
+    assert main.model_slug(db.get_run(r), "executor") is None  # nothing has run yet: no guess
+    await main.post(r, t, "planner", "x", {"model": "claude-opus-5-5"})  # stored before `asked` existed
+    assert main.model_slug(db.get_run(r), "executor") == "opus-5-5"
+    await main.post(r, t, "planner", "x", {"model": "claude-opus-5-6", "asked": ""})
+    await main.post(r, t, "executor", "x", {"model": "claude-haiku-5-5", "asked": "haiku"})
+    assert main.model_slug(db.get_run(r), "executor") == "opus-5-6"
+    db.update_run(r, executor_model="nonsense")
+    assert main.model_slug(db.get_run(r), "executor") is None
+
+
+async def test_notes_made_once_for_a_new_model():
+    s, calls = main.style, []
+    old = s.fetch, s.run_turn, s.MADE
+    answer = {"text": "- a\n- b\n- c\nSTATUS: DONE", "is_error": False}
+
+    async def turn(role, prompt, cwd, **kw):
+        calls.append(prompt)
+        await asyncio.sleep(0.01)
+        return answer
+
+    s.MADE, s.run_turn, s.fetch = os.path.join(tmp, "notes"), turn, lambda slug: f"PAGE {slug}"
+    try:
+        assert await asyncio.gather(*(real_ensure("opus-9") for _ in range(3))) == ["- a\n- b\n- c"] * 3
+        assert len(calls) == 1 and calls[0].endswith("PAGE opus-9") and s.newest("opus") == "opus-9"
+        answer = {"text": "You've hit your limit", "is_error": True}
+        assert await real_ensure("opus-10") is None and await real_ensure("opus-10") is None and len(calls) == 2  # no hammering
+        s.failed["opus-10"] -= s.RETRY + 1
+        answer = {"text": "- a\n- b\n- c", "is_error": False}
+        assert await real_ensure("opus-10") and len(calls) == 3  # later it's tried again
+
+        def offline(slug):
+            raise OSError("no network")
+        s.fetch = offline
+        assert await real_ensure("opus-11") is None and len(calls) == 3
+        assert "smallest change" in await real_ensure("sonnet-5-6")  # shipped: no fetch, no turn
+    finally:
+        s.fetch, s.run_turn, s.MADE = old
+
+
+async def test_limits_recorded_for_display_only():
+    main.limits.clear()
+    await main.record_limits({"status": "allowed"})
+    assert not main.get_limits()  # nothing known yet
+    w = lambda used, at: {"utilization": used, "resetsAt": at, "status": "allowed"}
+    await main.record_limits({"status": "allowed", "unifiedWindows": {"five_hour": w(0.99, 100), "seven_day": w(0, 900), "x": None}})
+    assert main.get_limits()["windows"] == {"five_hour": {"used": 0.99, "resets_at": 100}, "seven_day": {"used": 0, "resets_at": 900}}
+    await main.record_limits({"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 100})
+    assert main.get_limits()["windows"]["five_hour"]["used"] == 1 and main.get_limits()["windows"]["seven_day"]["used"] == 0
+    await main.record_limits({"status": "rejected", "rateLimitType": "seven_day", "errorCode": "credits_required"})
+    assert main.get_limits()["windows"]["seven_day"]["used"] == 0  # a model that isn't on the plan
+    assert db.kv_get("limits") == main.get_limits()  # survives a restart
+    r, t = new_run()  # at 100%, a running loop still isn't paused by us
+    await main.post(r, t, "planner", "do it\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    await drive_with(r, OK, DONE)
+    assert db.get_run(r)["status"] == "done"
+
+
+async def test_db_shared_by_threads():
+    r, t = new_run()
+    for i in range(20):
+        db.add_message(r, t, "system", f"m{i}")
+
+    def hammer(n):
+        for i in range(300):
+            assert db.get_run(r)["id"] == r and db.get_run(-n) is None
+            assert len(db.all_("SELECT * FROM messages WHERE run_id=?", r)) == 20
+            db.update_run(r, name=f"n{n}")
+    await asyncio.gather(*(asyncio.to_thread(hammer, n) for n in range(1, 9)))
 
 
 async def run_all():

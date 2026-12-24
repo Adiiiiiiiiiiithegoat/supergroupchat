@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import auth, db, jobs, services
+from . import agents, auth, db, jobs, services, style
 from .services import sgc_dir
 from .agents import (MODEL_NAME_RE, always_rule, check_claude_md_exclusion, kill_tree, mcp_available, parse_status, parse_summary, run_turn,
                      strip_status, tool_summary, wants_fresh)
@@ -84,6 +84,7 @@ perm_waits: dict[str, asyncio.Future] = {}  # permission request id -> Aditya's 
 # Claude Code keeps prompt cache for an hour; resuming a session after that re-writes its whole context at 2x input
 # price (chessy: four cold resumes cost a third of the Executor's spend), so the Executor starts fresh instead.
 WARM_SECS = 55 * 60
+RETRY_WAIT = 20  # seconds before the one retry of a crashed turn; longer than Claude Code's auto-update takes
 # The Planner does the same once its context is big enough for the re-write to hurt: a cold session is replaced by a
 # fresh one seeded with its own handoff notes (written on its first keep-alive after a turn, while still warm) plus
 # the chat since. Below PLANNER_FRESH_CTX the seed would cost about what the re-write does, so it just resumes.
@@ -233,11 +234,17 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
     speaking[thread_id] = {"role": role, "since": time.time(), "tool": None, "perm": None, "steps": steps}
     await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=True,
                     since=speaking[thread_id]["since"])
-    try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
+    async def turn():
         async with session_lock(resume, fork):
-            res = await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, on_text=on_text, on_delta=on_delta,
-                                 on_tool=on_tool, on_proc=on_proc, on_session=on_session, env=env,
-                                 on_permission=on_permission if role == "executor" else None, **turn_settings(run, role))
+            return await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, on_text=on_text, on_delta=on_delta,
+                                  on_tool=on_tool, on_proc=on_proc, on_session=on_session, env=env,
+                                  on_permission=on_permission if role == "executor" else None, **turn_settings(run, role))
+
+    try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
+        res = await turn()
+        if crashed(res) and not res.get("started", True) and not res.get("no_session"):
+            await asyncio.sleep(RETRY_WAIT)  # claude itself didn't start, so nothing was done: just run it again
+            res = await turn()
         if res.get("session_id"):
             touched[res["session_id"]] = time.time()
         # the closing text block is the message itself; don't store it twice
@@ -247,6 +254,32 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
         speaking.pop(thread_id, None)
         procs[run_id] = {p for p in procs.get(run_id, ()) if p.returncode is None}
         await broadcast(t="typing", run_id=run_id, thread_id=thread_id, role=role, on=False)
+
+
+def crashed(res):
+    """The turn failed for a reason other than a usage limit or a rejected model, which have their own handling."""
+    return res["is_error"] and not res["limited"] and not res["model_error"]
+
+
+limits = db.kv_get("limits") or {}  # {windows: {five_hour: {used: 0-1, resets_at: unix}, seven_day: ...}, at: unix}
+
+
+async def record_limits(info):
+    """Keep the plan's usage from a turn's rate_limit_event for the UI. Display only: nothing pauses on it."""
+    windows = dict(limits.get("windows") or {})
+    for name, w in (info.get("unifiedWindows") or {}).items():
+        if isinstance(w, dict) and isinstance(w.get("utilization"), (int, float)):
+            windows[name] = {"used": w["utilization"], "resets_at": w.get("resetsAt")}
+    # a rejection may come without the windows; errorCode means the model isn't on the plan, not that usage ran out
+    if info.get("status") == "rejected" and info.get("rateLimitType") and not info.get("errorCode"):
+        windows[info["rateLimitType"]] = {"used": 1, "resets_at": info.get("resetsAt")}
+    if windows:
+        limits.update(windows=windows, at=time.time())
+        db.kv_set("limits", limits)
+        await broadcast(t="limits", limits=limits)
+
+
+agents.on_limits = record_limits
 
 
 def turn_settings(run, role):
@@ -368,7 +401,8 @@ async def post_limit(run_id, thread_id, who, res, loop=False):
     else:
         tail = " Resume after the reset."
     await post(run_id, thread_id, "system",
-               f"{who} hit the Claude usage limit, so the run is paused.{tail}\n\n{res['text']}", {"limit": True})
+               f"{who} hit the Claude usage limit, so the run is paused.{tail}\n\n{res['text']}",
+               {"limit": True, "who": who.lower(), "usage": res.get("usage")})  # its tokens still count
 
 
 def schedule_auto_resume(run_id, at):
@@ -475,6 +509,36 @@ def planner_seed(run, before=None):
     return "\n\n---\n\n".join(parts) + "\n\n---\n\nNew for you now:\n\n"
 
 
+def model_slug(run, role):
+    """Which model an agent runs on, as a prompting-notes slug. The setting can be an alias ("opus") or empty (the CLI
+    default), so go by what that setting last resolved to. None if it can't be told yet."""
+    setting = run[f"{role}_model"] or ""
+    if s := style.slug(setting):
+        return s
+    last = db.one("SELECT json_extract(meta_json, '$.model') AS m FROM messages WHERE m IS NOT NULL "
+                  "AND json_extract(meta_json, '$.asked')=? ORDER BY id DESC LIMIT 1", setting)
+    if not last and not setting:  # messages from before `asked` was stored: this run's last model is the best guess
+        last = db.one("SELECT json_extract(meta_json, '$.model') AS m FROM messages WHERE m IS NOT NULL "
+                      "AND run_id=? ORDER BY id DESC LIMIT 1", run["id"])
+    return style.slug(last["m"]) if last else style.newest(setting.split("[")[0].lower()) if setting else None
+
+
+async def style_note(run, fresh):
+    """(slug, text): Anthropic's prompting notes for the Executor's model. Text only when the Planner's session doesn't
+    have them yet: a new session, or the Executor's model changed. Sent as a message because the system prompt is
+    fixed per session (changing it would also miss the cache)."""
+    s = model_slug(run, "executor")
+    notes = s and await style.ensure(s)
+    if not notes:
+        return None, ""
+    if not fresh and json.loads(run["planner_notes"] or "null") == [run["planner_session"], s]:
+        return s, ""
+    return s, (f"[From sgc, not Aditya: the Executor now runs on {style.title(s)}. Write its instructions in the way "
+               f"that model works best with, using these notes from Anthropic's prompting guide. They replace notes for "
+               f"any earlier model. They are about wording and scope only: what to build is still up to Aditya, and "
+               f"your own rules still hold. Don't quote or mention them.\n\n{notes}]\n\n")
+
+
 async def planner_step(run_id, thread, pending):
     run = db.get_run(run_id)
     prompt = planner_prompt(pending, run["workspace"])
@@ -484,8 +548,12 @@ async def planner_step(run_id, thread, pending):
         cold, run = True, db.get_run(run_id)
     if cold:
         prompt = planner_seed(run, pending[0]["id"]) + prompt
+    slug = None
     if run["status"] == "discussing":  # the system prompt alone didn't stop early instructions
         prompt = PLANNING_NOTE + prompt
+    else:
+        slug, note = await style_note(run, cold or not run["planner_session"])
+        prompt = note + prompt
     res = await agent_turn(run_id, thread["id"], "planner", prompt, resume=None if cold else run["planner_session"])
     # a fresh session whose first turn failed may hold nothing: keep the old id so the retry is seeded again
     if res["session_id"] and not (cold and (res["is_error"] or res["limited"] or res["model_error"])):
@@ -501,9 +569,12 @@ async def planner_step(run_id, thread, pending):
         # so the executor report / Aditya's message stay pending and are re-sent on retry.
         await post(run_id, thread["id"], "system", f"Planner turn failed. Resume or send a message to retry.\n\n{res['text']}")
         return "ERROR"
+    if slug:
+        await set_run(run_id, planner_notes=json.dumps([res["session_id"], slug]))
     status = parse_status(res["text"])
     await post(run_id, thread["id"], "planner", res["text"],
                {"status": status, "tools": res["tools"], "steps": res["steps"], "model": res["model"], "usage": res.get("usage"),
+                "asked": run["planner_model"] or "", "style": slug,
                 "seen": pending[-1]["id"], "new_session": cold})
     return status
 
@@ -528,16 +599,16 @@ CUT_LOST = ("[From sgc: an earlier Executor session was cut off partway through 
             "continue from there instead of starting over.]\n\n")
 
 
-async def executor_step(run_id, thread, instruction, msg_id, fresh=False):
-    """msg_id: the Planner message holding the instruction. Returns False if a usage limit cut it off: the round isn't
-    counted or committed, and Resume continues it."""
+async def executor_step(run_id, thread, task, msg_id, fresh=False, retry=True):
+    """msg_id: the Planner message holding the instruction (task). Returns False if a usage limit or a crash cut it off:
+    the round isn't counted or committed, and Resume continues it."""
     run = db.get_run(run_id)
     n, ws = run["round"] + 1, run["workspace"]
     cut = json.loads(run["executor_cut"] or "null")
     same = bool(cut) and cut["msg"] == msg_id
     shots, started = sgc_dir(ws, "screenshots"), cut["started"] if cut else time.time()
     sgc_dir(ws, "logs")
-    instruction += (f"\n\n[Round {n}. Screenshot helper: python \"{SCREENSHOT_TOOL}\" <url-or-html-file> <name> "
+    instruction = (f"{task}\n\n[Round {n}. Screenshot helper: python \"{SCREENSHOT_TOOL}\" <url-or-html-file> <name> "
                     f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png. Services helper: python "
                     f"\"{SVC_TOOL}\" start <name> -- <command> | stop <name> | restart <name> | status | logs <name> "
                     f"[--tail N]; logs are in .sgc/logs/<name>.log. Run each helper exactly in that form as its own "
@@ -564,7 +635,17 @@ async def executor_step(run_id, thread, instruction, msg_id, fresh=False):
         await post_model_error(run_id, thread["id"], "Executor", res)
         return False
     if res["limited"]:
-        await post_limit(run_id, thread["id"], "Executor", res, loop=True)
+        await post_limit(run_id, thread["id"], "Executor", res, loop=want_loop.get(run_id))  # not if he pressed Pause
+        return False
+    if crashed(res):
+        if retry and want_loop.get(run_id):
+            await asyncio.sleep(RETRY_WAIT)
+        if retry and want_loop.get(run_id):  # once, continuing the same session; not if he pressed Pause meanwhile
+            return await executor_step(run_id, thread, task, msg_id, fresh, retry=False)
+        await post(run_id, thread["id"], "system",
+                   "The Executor crashed" + ("" if retry else " twice") + ", so the run is paused. The round isn't "
+                   f"counted, and Resume continues it.\n\n{res['text']}",
+                   {"crash": True, "who": "executor", "usage": res.get("usage")})
         return False
     await set_run(run_id, round=n, executor_cut=None)
     # in a thread: on a big workspace `add -A` takes seconds, and the event loop also feeds every open page
@@ -575,7 +656,7 @@ async def executor_step(run_id, thread, instruction, msg_id, fresh=False):
                  and os.path.getmtime(os.path.join(shots, f)) >= started - 1)  # -1: coarse mtimes
     await post(run_id, thread["id"], "executor", res["text"],
                {"round": n, "diffstat": diffstat, "tools": res["tools"], "steps": res["steps"], "is_error": res["is_error"],
-                "model": res["model"],
+                "model": res["model"], "asked": run["executor_model"] or "",
                 "usage": res.get("usage"), "new_session": resume is None,
                 "attachments": [att_meta("screenshots", f) for f in new]})
     return True
@@ -710,6 +791,11 @@ def favicon():  # a real URL, so Chrome's favicon cache stores it (data: icons l
 def config():
     return {"max_rounds": MAX_ROUNDS, "default_workspace": DEFAULT_WORKSPACE, "warning": startup_warning,
             "planner_rollover_tokens": PLANNER_ROLLOVER_TOKENS}
+
+
+@app.get("/api/limits")
+def get_limits():
+    return limits
 
 
 @app.get("/api/runs")
@@ -977,7 +1063,8 @@ async def branch_turn(run_id, thread, text):
         elif res["limited"]:
             await post_limit(run_id, thread["id"], "Planner", res)
         else:
-            await post(run_id, thread["id"], "planner", res["text"], {"tools": res["tools"], "model": res["model"]})
+            await post(run_id, thread["id"], "planner", res["text"],
+                       {"tools": res["tools"], "model": res["model"], "asked": run["planner_model"] or "", "usage": res.get("usage")})
             if changes := for_main(res["text"]):
                 await post(run_id, db.main_thread(run_id)["id"], "aditya",
                            f"(agreed in a side thread) Fold this into the Executor's next instruction:\n\n{changes}")

@@ -81,7 +81,9 @@ EXECUTOR_FLAGS = [
     "--input-format", "stream-json", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
     "--append-system-prompt-file", EXECUTOR_PROMPT,
     # Monitor wakes the model on every output line, re-reading the whole context each time (chessy: ~30 wakeups x 400k)
-    "--disallowedTools", "Monitor",
+    # ScheduleWakeup/CronCreate end the turn expecting to be woken later, which a one-shot `claude -p` never is: the
+    # round came back as just "I'll check every 10 minutes".
+    "--disallowedTools", "Monitor", "ScheduleWakeup", "CronCreate",
     "--allowedTools", "Read", "Edit", "Write", "Glob", "Grep",
     *shell_rules("git status", "git diff", "git log", "git show", "python", "py", "pip",
                  "pytest", "npm", "npx", "node", "ls", "mkdir", "cat",
@@ -192,6 +194,17 @@ def claude_exe():
     return exe
 
 
+on_limits = None  # async callback(rate_limit_info), set by main: every turn, pings included, reports the plan's usage
+
+
+async def wait_for_claude(tries=60):
+    """claude_exe(), waiting out Claude Code's auto-update, which removes the program for 10-15 s."""
+    while not shutil.which("claude") and tries > 0:
+        tries -= 1
+        await asyncio.sleep(1)
+    return claude_exe()
+
+
 def kill_tree(pid):
     # claude on Windows is a .cmd shim; terminate() alone would orphan the real process.
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
@@ -205,7 +218,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     without it those calls are denied.
     on_session(session_id): called as soon as the session exists, so a turn that gets cut off can be continued.
     bypass: Executor runs in bypassPermissions (everything allowed, like Aditya's terminal) instead of acceptEdits."""
-    exe = claude_exe()
+    exe = await wait_for_claude()
     servers = {n: d for n, d in mcp_available(cwd).items() if n in mcp} if role == "executor" and mcp else {}
     mcp_cfg = NO_MCP
     if servers:  # a per-turn file: definitions can hold tokens, so it's deleted after the turn
@@ -225,7 +238,9 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     # Pro login only, never API billing. Compact at ~200k like a normal terminal session: 1M-context models
     # otherwise grow to 900k and re-read all of it every call.
     env = {**{k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"},
-           "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000", **(env or {})}
+           "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000",
+           "BASH_MAX_TIMEOUT_MS": "1800000",  # one command may wait 30 min for a long job, instead of polling every 10
+           **(env or {})}
     try:
         proc = await asyncio.create_subprocess_exec(
             *args, cwd=cwd, env=env, limit=64 * 1024 * 1024,
@@ -237,6 +252,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     if on_proc:
         on_proc(proc)
     result, rate_info, tools, version, used_model, mcp_status, ctx = None, None, [], None, None, [], 0
+    started = False
     stderr_task = asyncio.create_task(proc.stderr.read())
     try:
         streaming_in = role == "executor"  # stdin stays open for permission answers until the result
@@ -276,12 +292,15 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
                         if on_tool:
                             await on_tool(tools[-1])
             elif ev.get("type") == "system" and ev.get("subtype") == "init":
+                started = True
                 version = ev.get("claude_code_version")
                 mcp_status = ev.get("mcp_servers") or []
                 if on_session and ev.get("session_id"):
                     await on_session(ev["session_id"])
             elif ev.get("type") == "rate_limit_event":
                 rate_info = ev.get("rate_limit_info")
+                if on_limits and rate_info:
+                    await on_limits(rate_info)
             elif ev.get("type") == "result":
                 result = ev
                 if streaming_in:
@@ -302,6 +321,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     written = u.get("cache_creation_input_tokens", 0)  # billed at 2x input; a big number here is a cold re-write
     return {"text": text, "session_id": (result or {}).get("session_id"), "is_error": result is None or bool(result.get("is_error")),
             "tools": tools, "limited": None if bad_model else usage_limit(result, rate_info, text),
+            "started": started,  # False: claude itself never got going (e.g. replaced by an update that moment)
             "no_session": "No conversation found with session ID" in err,  # --resume of a session that isn't on disk
             "model_error": bad_model, "model": used_model, "version": version,
             "mcp_servers": mcp_status, "usage": {"ctx": ctx, "read": context_tokens(u) - written, "written": written,

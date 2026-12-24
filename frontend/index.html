@@ -437,6 +437,7 @@ dialog input { width: 100%; }
   <aside id="rail" class="pane" aria-label="Control">
     <div class="t"><b>control</b><span class="sp"></span><span id="railRound"></span></div>
     <div class="rail-body" id="railBody">
+      <section class="sec"><h3>usage <span id="limAt"></span></h3><div id="limits"></div></section>
       <section class="sec"><h3>rounds</h3><div class="track" id="track"></div><div class="rl" id="roundList"></div></section>
       <section class="sec"><h3>context · cache</h3><div id="meters"></div></section>
       <section class="sec"><h3>live <span id="liveWho"></span></h3><div class="mini" id="liveMini"></div><button id="termBtn">full activity ▸</button></section>
@@ -481,6 +482,7 @@ dialog input { width: 100%; }
 <footer class="bar" id="bar">
   <span id="barStatus"></span>
   <span id="barRound"></span>
+  <span id="barLimits" title="Claude plan usage: 5-hour and weekly limits" hidden></span>
   <button id="modelBtn" popovertarget="modelMenu" title="Models, permissions, MCP servers"></button>
   <button id="permBtn" popovertarget="modelMenu" title="Executor permissions"></button>
   <span class="sp"></span>
@@ -493,6 +495,7 @@ dialog input { width: 100%; }
   <div class="mpick" id="mpPlanner" data-label="Planner"></div>
   <div class="mpick" id="mpExecutor" data-label="Executor"></div>
   <p class="hint">Applies from each agent's next turn. Side threads use the Planner model.</p>
+  <p class="hint" id="styleHint"></p>
   <hr>
   <div class="mlabel">executor permissions</div>
   <div class="seg" id="permSeg"><button data-bypass="1">allow everything</button><button data-bypass="0">ask first</button></div>
@@ -551,7 +554,7 @@ dialog input { width: 100%; }
 
 <script>
 const $ = id => document.getElementById(id);
-let cfg = {}, runs = [], run = null, threads = [], msgs = [], speaking = {}, pausing = false;
+let cfg = {}, limits = {}, runs = [], run = null, threads = [], msgs = [], speaking = {}, pausing = false;
 let branch = null;   // {thread, parent, back}; thread is null until the first question is sent
 let stick = true;    // main timeline follows new content until you scroll up
 const live = {};     // thread_id -> {el, text, tools}
@@ -1009,7 +1012,7 @@ $('jump').onclick = () => { stick = true; follow($('timeline')); };
 
 // ---------- rendering ----------
 const runName = r => r.name || folder(r.workspace);
-const roundCap = () => run.cap_base + cfg.max_rounds;
+const sinceResume = () => run.round - run.cap_base;  // the cap counts from the last Start or Resume
 const short = m => m || 'default';
 function sortedRuns() {
   return [...runs].sort((a, b) => (b.last_activity || b.created_at).localeCompare(a.last_activity || a.created_at));
@@ -1052,8 +1055,9 @@ function renderHeader() {
   $('stepper').replaceChildren(...labels.flatMap((l, i) => [
     ...(i ? [el('span', 'step-sep')] : []), el('span', 'step' + (i < phase ? ' done' : i === phase ? ' current' : ''), l)]));
   $('barStatus').textContent = `${GLYPH[s]} ${pausing ? 'pausing…' : STATUS[s].toLowerCase()}`;
-  $('barRound').textContent = `round ${run.round}/${roundCap()}`;
-  $('railRound').textContent = `r${run.round}/${roundCap()}`;
+  $('barRound').textContent = `round ${run.round} · ${sinceResume()} of ${cfg.max_rounds}${run.cap_base ? ' since resume' : ''}`;
+  $('barRound').title = `${run.round} rounds in total. The loop pauses after ${cfg.max_rounds} rounds without you pressing start or resume.`;
+  $('railRound').textContent = `round ${run.round}`;
   const [label, action] = s === 'discussing' ? ['start building', 'start']
     : s === 'running' ? (pausing ? ['pausing…', null] : ['pause', 'pause'])
     : s === 'done' ? ['build more', 'start'] : ['resume', 'resume'];
@@ -1148,11 +1152,12 @@ function renderTimeline() {
 // ---------- control rail ----------
 function renderTrack() {
   if (!run) return $('track').replaceChildren(el('span', 'none', 'no project'));
-  const cap = roundCap(), now = run.status === 'running' ? run.round : 0, done = now ? run.round - 1 : run.round;
+  // run.round counts finished rounds, so while running the next box is the one in progress
+  const cap = cfg.max_rounds, done = Math.min(sinceResume(), cap), now = run.status === 'running' ? done + 1 : 0;
   const box = $('track');
   box.replaceChildren();
   for (let i = 1; i <= cap; i++) box.append(el('span', i <= done ? 'd' : i === now ? 'n' : 'e', i <= done ? '■' : i === now ? '▣' : '□'));
-  box.title = `Round ${run.round} of ${cap}`;
+  box.title = `${done} of ${cap} rounds since the last start or resume, then the loop pauses`;
 }
 function renderRounds() {
   const box = $('roundList');
@@ -1160,13 +1165,15 @@ function renderRounds() {
   if (!run) return;
   const done = msgs.filter(m => m.thread_id === run.main_thread && m.role === 'executor' && m.meta.round);
   if (!done.length) return box.append(el('div', 'none', run.status === 'discussing' ? 'starts when you press start building' : 'no rounds yet'));
+  const spent = roundTokens();
   for (const m of done) {
     const b = el('button'), s = diffSum(m.meta.diffstat);
     b.append(el('span', 'r', `r${m.meta.round}`));
     if (s) b.append(`${s[0]} file${s[0] === '1' ? '' : 's'} `, el('span', 'add', `+${s[1]}`), ' ', el('span', 'del', `−${s[2]}`));
     else b.append(el('span', 'r', 'no changes'));
-    if (m.meta.usage?.written != null) b.append(el('span', 'r', ` · ${kTok(m.meta.usage.written)}`));
-    b.title = `Show round ${m.meta.round} in the chat`;
+    const u = spent[m.id];
+    if (total(u)) b.append(el('span', 'r', ` · ${kTok(total(u))}`));
+    b.title = `Show round ${m.meta.round} in the chat` + (total(u) ? `\nTokens, instruction and any cut-off tries included: ${tokText(u)}` : '');
     b.onclick = () => showMsg(m.id);
     box.append(b);
   }
@@ -1181,6 +1188,55 @@ function showMsg(id) {
   e.scrollIntoView({block: 'center', behavior: 'smooth'});
   e.animate([{boxShadow: '0 0 0 3px var(--accent)'}, {boxShadow: '0 0 0 0 transparent'}], {duration: 1400});
 }
+// ---------- usage ----------
+const addUse = (a, u) => { for (const k of ['read', 'written', 'out']) a[k] += u?.[k] || 0; return a; };
+const noUse = () => ({read: 0, written: 0, out: 0});
+const total = u => u ? u.read + u.written + u.out : 0;
+const tokText = u => `${kTok(u.read)} read from cache, ${kTok(u.written)} new, ${kTok(u.out)} written by the model`;
+const spender = m => m.meta.who || m.role;  // a cut-off turn's tokens sit on the system note about it
+const tokensOf = role => msgs.reduce((a, m) => !role || spender(m) === role ? addUse(a, m.meta.usage) : a, noUse());
+function roundTokens() {  // executor message id -> everything spent since the round before it
+  const out = {};
+  let acc = noUse();
+  for (const m of msgs) {
+    if (m.thread_id !== run.main_thread) continue;
+    addUse(acc, m.meta.usage);
+    if (m.role === 'executor') { out[m.id] = acc; acc = noUse(); }
+  }
+  return out;
+}
+const LIMITS = {five_hour: ['5-hour', '5h'], seven_day: ['weekly', 'wk']};
+function until(ts) {
+  const m = Math.max(1, Math.round((ts - Date.now() / 1000) / 60));
+  return m < 60 ? `${m}m` : m < 1440 ? `${m / 60 | 0}h ${m % 60}m` : `${m / 1440 | 0}d ${(m % 1440) / 60 | 0}h`;
+}
+function renderLimits() {
+  const box = $('limits'), w = limits.windows || {}, bar = [];
+  box.replaceChildren();
+  const names = Object.keys(w).sort((a, b) => (b in LIMITS) - (a in LIMITS) || a.localeCompare(b));
+  $('limAt').textContent = names.length ? ago(limits.at * 1000) : '';
+  $('limAt').title = 'Updates whenever an agent runs here. Use elsewhere shows up then too.';
+  for (const n of names) {
+    const over = w[n].resets_at && w[n].resets_at * 1000 < Date.now(), used = over ? 0 : w[n].used;
+    const pct = Math.round(used * 100), f = Math.max(0, Math.min(14, Math.round(used * 14)));
+    const [name, short] = LIMITS[n] || [n.replace(/^seven_day_/, 'weekly ').replace(/_/g, ' '), null];
+    const line = el('div', 'meter');
+    line.style.setProperty('--c', `var(--${pct >= 90 ? 'bad' : pct >= 70 ? 'warn' : 'ok'})`);
+    line.append(name.padEnd(9), el('span', 'f', '█'.repeat(f)), el('span', 'e', '░'.repeat(14 - f)), ` ${pct}%`);
+    const at = new Date(w[n].resets_at * 1000);
+    box.append(line, el('div', 'meter-sub', over ? 'has reset since the last turn' : !w[n].resets_at ? 'used'
+      : `resets in ${until(w[n].resets_at)} · ${at.toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'})}`));
+    if (short) bar.push(`${short} ${pct}%`);
+  }
+  if (!names.length) box.append(el('div', 'none', 'plan limits show after the next agent turn'));
+  $('barLimits').hidden = !bar.length;
+  $('barLimits').textContent = bar.join(' · ');
+  if (!run) return;
+  const u = tokensOf();
+  const p = el('div', 'meter-sub', `this project: ${kTok(total(u))} tokens`);
+  p.title = tokText(u) + '. Turns you stopped, keep-alives and handoff notes aren’t counted.';
+  if (total(u)) box.append(p);
+}
 function renderMeters() {
   const box = $('meters');
   box.replaceChildren();
@@ -1188,13 +1244,13 @@ function renderMeters() {
   const mine = msgs.filter(m => m.thread_id === run.main_thread);
   for (const role of ['planner', 'executor']) {
     const u = mine.findLast(m => m.role === role && m.meta.usage?.ctx)?.meta.usage;
-    const sum = k => msgs.reduce((n, m) => n + (m.role === role && m.meta.usage?.[k] || 0), 0);
+    const t = tokensOf(role);
     const ctx = u?.ctx || 0, f = Math.min(14, Math.round(ctx / CTX_WINDOW * 14));
     const line = el('div', 'meter');
     line.style.setProperty('--c', `var(--${role})`);
     line.append(role.padEnd(9), el('span', 'f', '█'.repeat(f)), el('span', 'e', '░'.repeat(14 - f)), ` ${ctx ? kTok(ctx) : '—'}`);
     line.title = `${NAMES[role]}: last turn's context, out of ${kTok(CTX_WINDOW)} (auto-compact)`;
-    box.append(line, el('div', 'meter-sub', `written ${kTok(sum('written'))} · read ${kTok(sum('read'))} · out ${kTok(sum('out'))}`));
+    box.append(line, el('div', 'meter-sub', `written ${kTok(t.written)} · read ${kTok(t.read)} · out ${kTok(t.out)}`));
   }
   if (cfg.planner_rollover_tokens) box.append(el('div', 'meter-sub', `planner rolls over at ${kTok(cfg.planner_rollover_tokens)}`));
 }
@@ -1231,7 +1287,7 @@ function renderThreads() {
     box.append(b);
   }
 }
-function renderRail() { renderTrack(); renderRounds(); renderMeters(); renderLiveMini(); renderThreads(); }
+function renderRail() { renderLimits(); renderTrack(); renderRounds(); renderMeters(); renderLiveMini(); renderThreads(); }
 function renderAll() {
   renderRuns(); renderHeader(); renderTimeline(); renderWaiting(); renderWorking(); renderComposer(); renderRail(); renderTerms();
 }
@@ -1336,6 +1392,9 @@ $('permSeg').onclick = e => {
 $('modelMenu').addEventListener('beforetoggle', async e => {
   if (e.newState !== 'open' || !run) return;
   renderPermSeg();
+  const style = msgs.findLast(m => m.role === 'planner' && m.meta.style)?.meta.style;
+  $('styleHint').textContent = style ? `The Planner last wrote instructions in the style for ${style.replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-(\d+)$/, ' $1')}, from Anthropic's prompting guide.`
+    : 'The Planner writes instructions in the style Anthropic recommends for the Executor’s model.';
   setPick($('mpPlanner'), run.planner_model); setPick($('mpExecutor'), run.executor_model);
   const d = await api(`/api/runs/${run.id}/mcp`), list = $('mcpList');
   list.replaceChildren();
@@ -1396,8 +1455,7 @@ $('runMenu').addEventListener('beforetoggle', e => {
   $('mStop').disabled = !canStop(menuRun);
   $('mArchive').textContent = menuRun.archived ? 'unarchive project' : 'archive project';
   // token totals per agent, from the loaded messages (so only for the open run; "written" exists on newer messages only)
-  const sum = (role, k) => msgs.reduce((n, m) => n + (m.role === role && m.meta.usage?.[k] || 0), 0);
-  const line = role => `${role.padEnd(8)} read ${kTok(sum(role, 'read'))} · written ${kTok(sum(role, 'written'))} · out ${kTok(sum(role, 'out'))}`;
+  const line = role => { const t = tokensOf(role); return `${role.padEnd(8)} read ${kTok(t.read)} · written ${kTok(t.written)} · out ${kTok(t.out)}`; };
   $('mTokens').textContent = menuRun.id === run?.id ? `${line('planner')}\n${line('executor')}` : '';
   $('mTokens').hidden = menuRun.id !== run?.id;
 });
@@ -1903,6 +1961,7 @@ function chimeFor(ev) {
 function onEvent(ev) {
   chimeFor(ev);
   if (ev.t === 'warning') return showWarning(ev.text);
+  if (ev.t === 'limits') { limits = ev.limits; return renderLimits(); }
   if (ev.t === 'svc' || ev.t === 'svc_log') return run?.id === ev.run_id && onSvcEvent(ev);
   if (ev.t === 'run_deleted') {
     runs = runs.filter(r => r.id !== ev.run_id);
@@ -1928,6 +1987,7 @@ function onEvent(ev) {
     // mid-turn (your message, a system note) goes above the live card instead of wiping what has streamed so far
     if (t) { appendMsg(t, ev.msg); relive(t, tid); follow(t); renderFoldAll(); }
     if (tid === run.main_thread) { renderActivity(); renderRounds(); renderMeters(); }
+    renderLimits();  // side threads count towards the project's tokens too
     renderWaiting(); renderComposer(); renderThreads();
   } else if (ev.t === 'thread') {
     upsertThread(ev.thread);
@@ -1974,6 +2034,7 @@ function connect() {
     setTimeout(async () => {
       connect();
       runs = await api('/api/runs');
+      limits = await api('/api/limits');
       const open = branch?.thread?.id;  // loadRun closes the side thread; a reconnect (phone waking) shouldn't
       if (run) await loadRun(run.id); else renderRuns();
       const th = threads.find(t => t.id === open);
@@ -2015,12 +2076,14 @@ document.addEventListener('keydown', e => {
 });
 
 setInterval(renderWorking, 1000);
-setInterval(renderRuns, 60000);
+setInterval(() => { renderRuns(); renderLimits(); }, 60000);
 
 (async () => {
   cfg = await api('/api/config');
   showWarning(cfg.warning);
   runs = await api('/api/runs');
+  limits = await api('/api/limits');
+  renderLimits();
   await pickRun();
   connect();
 })();

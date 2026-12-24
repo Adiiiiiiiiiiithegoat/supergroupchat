@@ -1,0 +1,9 @@
+- Set the scope exactly. It sometimes makes changes nobody asked for, so ask for the smallest change that fully does the job, name what must stay untouched, and tell it to suggest extras rather than do them.
+- Because of that, list the small related fixes you do want: it may skip ones you only imply.
+- Tell it to finish the whole task before reporting, to pick the sensible option when a detail is unclear and say what it chose, and to stop only before something risky or hard to undo.
+- Ask for a complete report: every change, and anything that failed, was assumed, or wasn't read or tested. Its reports can leave these out.
+- It follows formatting rules very literally. Only give ones you mean.
+- For research, say how much is enough: a few searches at a time, and stop once each part has a good source.
+- On long work, give full file paths. It can lose them when its context is compacted.
+- For a page edit, say how much checking you want, or it can over-test small changes.
+- Don't ask it to write out its reasoning; ask for results and evidence.

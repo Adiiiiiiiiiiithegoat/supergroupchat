@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+import threading
 from datetime import datetime, timezone
 
 DB_PATH = os.getenv("SGC_DB") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "sgc.db")
@@ -21,11 +22,23 @@ CREATE TABLE IF NOT EXISTS messages(
   content TEXT NOT NULL, meta_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS messages_run ON messages(run_id);
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id);
+CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);  -- app-wide JSON values, e.g. the last usage limits
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, expires_at REAL NOT NULL);  -- id = sha256(session id)
 """
 
-# ponytail: one shared connection, only touched from the event loop thread
-conn = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
+lock = threading.RLock()
+
+
+class Conn(sqlite3.Connection):
+    """FastAPI runs plain `def` routes on worker threads, and two threads stepping the same statement get each other's
+    rows or an InterfaceError. Reads also hold the lock while fetching, in one() and all_()."""
+    def execute(self, *args):
+        with lock:
+            return super().execute(*args)
+
+
+# ponytail: one shared connection behind one lock; a connection per thread if queries ever get slow
+conn = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None, factory=Conn)
 conn.row_factory = sqlite3.Row
 conn.executescript(SCHEMA)
 for col in ("auto_resume_at REAL",  # unix seconds; dbs created before auto-resume existed
@@ -36,6 +49,7 @@ for col in ("auto_resume_at REAL",  # unix seconds; dbs created before auto-resu
             "executor_bypass INTEGER NOT NULL DEFAULT 1",  # 1 = bypassPermissions (Aditya's terminal), 0 = ask
             "cap_base INTEGER NOT NULL DEFAULT 0",  # round at the last Start/Resume; the cap counts from here
             "executor_cut TEXT",  # JSON {msg: planner message id, started: unix ts} while an Executor turn is unfinished
+            "planner_notes TEXT",  # JSON [planner session, model slug]: whose prompting notes that session already has
             "planner_handoff TEXT"):  # JSON {seen: message id, text}: the Planner's notes for a fresh session after a cold one
     try:
         conn.execute(f"ALTER TABLE runs ADD COLUMN {col}")
@@ -57,11 +71,14 @@ def row(r):
 
 
 def one(sql, *args):
-    return row(conn.execute(sql, args).fetchone())
+    with lock:
+        return row(conn.execute(sql, args).fetchone())
 
 
 def all_(sql, *args):
-    return [row(r) for r in conn.execute(sql, args).fetchall()]
+    with lock:
+        rows = conn.execute(sql, args).fetchall()
+    return [row(r) for r in rows]
 
 
 def insert(sql, *args):
@@ -76,6 +93,15 @@ def update_run(run_id, **fields):
     sets = ", ".join(f"{k}=?" for k in fields)
     conn.execute(f"UPDATE runs SET {sets} WHERE id=?", (*fields.values(), run_id))
     return get_run(run_id)
+
+
+def kv_get(k):
+    r = one("SELECT v FROM kv WHERE k=?", k)
+    return json.loads(r["v"]) if r else None
+
+
+def kv_set(k, v):
+    conn.execute("INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, json.dumps(v)))
 
 
 def main_thread(run_id):

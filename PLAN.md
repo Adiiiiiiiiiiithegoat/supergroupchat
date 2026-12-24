@@ -142,11 +142,16 @@
 
 ## Rounds, usage, prompting (2026-12-24)
 - [x] A cut-off Executor turn (limit, Stop, restart) continues its own session instead of starting over
-- [ ] An Executor crash is retried once, then pauses; it doesn't count as a round
-- [ ] Executor waits for long jobs inside its turn instead of ending rounds with "still running"
-- [ ] Round counter: `round 16 · 0 of 15 since resume`
-- [ ] 5-hour and weekly usage % with reset times in the control rail, plus tokens per round and per project (no auto-pause)
-- [ ] Planner writes instructions using Anthropic's prompting notes for the Executor's current model; notes made automatically for new models
+- [x] An Executor crash is retried once, then pauses; it doesn't count as a round
+- [x] Executor waits for long jobs inside its turn instead of ending rounds with "still running"
+- [x] Round counter: `round 16 · 0 of 15 since resume`
+- [x] 5-hour and weekly usage % with reset times in the control rail, plus tokens per round and per project (no auto-pause)
+- [x] Planner writes instructions using Anthropic's prompting notes for the Executor's current model; notes made automatically for new models
+- [x] A turn waits out Claude Code's auto-update instead of failing
+- [x] Pause pressed before a limit hits no longer auto-resumes
+- [x] Shared database connection locked (screenshots loading at once could crash the loop)
+- [x] Deployed on the laptop behind the tunnel
+- [ ] Watch one real usage limit cut off and continue
 
 ## Later
 - [ ] Activity feed: show tool output too, and token-by-token text

@@ -1,0 +1,9 @@
+- Give it large, hard, end-to-end pieces of work with the goal and constraints. It does well on long unattended tasks and needs few steps spelled out.
+- Say to finish the whole task and work through ordinary obstacles (errors, timeouts, locked files). It can end early by listing what's left or offering to continue.
+- Be exact about approval: name the steps that need none and the few that do. A broad rule makes it hold back routine work.
+- It treats "never" as absolute. Write the exception and the reason ("ask before deleting files" rather than "never delete files").
+- Say who owns the code. By default it adds to the existing structure, even if that duplicates code. If you want duplication cleaned up, say the design is its to improve; if you want a minimal diff, say that and leave ownership out.
+- When continuing work, say exactly what to do next instead of just "continue".
+- Drop old cautions that no longer apply, and don't tell it to delegate or give it a token budget.
+- Ask for a report that makes sense to someone who saw none of the work: key points first, plain words, no labels invented along the way.
+- Don't ask it to write out its reasoning; ask for results and evidence.

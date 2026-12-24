@@ -68,7 +68,10 @@ The workspace can be any folder. If it isn't a git repo yet, the backend runs `g
   allowlist shows up in the chat as Allow / Always allow / Deny.
 - **Token savings:** sessions are resumed only while the prompt cache is warm, keep-alive pings keep them warm,
   context compacts at 200k, and the Planner can give the Executor a clean session for unrelated work.
-- **Usage limits:** when a limit is hit the run pauses, then resumes on its own a minute after the reset.
+- **Usage:** 5-hour and weekly plan usage in the control rail and status bar, plus tokens per round and per project.
+- **Usage limits:** when a limit is hit the run pauses, resumes on its own a minute after the reset, and carries on
+  where it was cut off.
+- **Prompting per model:** the Planner writes instructions the way Anthropic recommends for the Executor's model.
 - **Remote access** over a Cloudflare Tunnel, behind a password + TOTP login. The layout works on phones.
 - **Terminal-style UI** in light and dark, with WCAG AA contrast in both. A command palette (Ctrl+K), keyboard
   shortcuts, and a tab badge when the Planner needs you.
@@ -277,6 +280,31 @@ permission: ask the account owner to raise it (Members → your role), not to ma
 - Each message card shows its token counts: context size, tokens read, and tokens written to the cache (billed at
   2x input; shown in amber from 50k up, which means a re-write). The run menu (⋯) totals them per agent.
 
+### Crashes and long jobs
+
+- If `claude` doesn't start at all (its auto-update removes the program for 10-15 s), the turn is run again after 20 s.
+- If the Executor crashes mid-turn it is retried once in the same session, then the run pauses. A crash isn't counted
+  or committed, and Resume continues it.
+- `ScheduleWakeup`, `CronCreate` and `Monitor` are disallowed for the Executor: they end the turn expecting a wake-up
+  that a one-shot `claude -p` never gets. Its prompt says to wait for long jobs inside the turn instead, and
+  `BASH_MAX_TIMEOUT_MS` lets one command wait up to 30 minutes.
+
+### Prompting notes per model
+
+- `prompts/models/<model>.md` holds short notes distilled from Anthropic's "Prompting Claude ..." pages. For a model
+  without one, sgc fetches its page once and has a Sonnet turn distil it into `data/model-notes/` (gitignored; delete a
+  file to remake it). With no page or no network the loop goes on without notes and tries again an hour later.
+- The Planner gets the notes for the Executor's model with its first message after Start, and again when that model
+  changes or the Planner's session is fresh. An alias ("opus") or the default counts as what it last ran as.
+
+### Plan usage
+
+- Claude Code reports 5-hour and weekly usage (`rate_limit_event.unifiedWindows`, tested on 2.1.358) with every turn. The last values
+  are kept in the db. They are display only: nothing pauses until a limit is actually hit. Use outside sgc shows up
+  at the next agent turn.
+- Tokens per round cover the instruction, any cut-off tries and the round itself. Turns you stopped, keep-alives and
+  handoff notes report no usage to the chat, so they aren't in the totals.
+
 ### Usage limits and auto-resume
 
 - A turn counts as limited if the stream's `rate_limit_event` says `rejected`, or if the result is an error with
@@ -379,6 +407,7 @@ Differences from the original spec, verified against Claude Code 2.1.316–2.1.3
 
 ```bat
 python -m backend.agents            :: status / tool / permission parsing self-check
+python -m backend.style             :: model names and prompting-notes self-check
 python -m backend.jobs              :: Job Object self-check
 python -m backend.test_auth
 python -m backend.test_attachments  :: upload limit, type sniffing, path traversal, auth/Origin

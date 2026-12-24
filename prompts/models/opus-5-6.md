@@ -1,0 +1,8 @@
+- State the goal, the reason for it and what "done" looks like, then let it choose the steps. It handles large, whole-feature chunks well; don't split them into micro-steps.
+- It can be over-cautious and stop to ask. Say which routine steps need no approval, and that it should finish the task and report minor side effects rather than stop. Name the few things it must stop for.
+- It treats warnings from other agents and old notes as rules. When something is only a caution, say so, with the reason.
+- Slow tests, builds and scripts can eat its time. Ask it to run independent checks in parallel, and to keep any measuring script it writes to about a minute unless a longer run is needed for a reliable answer.
+- Its visual work stays simple unless asked. When looks matter, say so directly ("make the visuals look better") and describe the finish you want.
+- It writes concisely. If you need full detail in a document or report, list what must be covered and say not to leave points out.
+- If a number matters, ask it to work the calculation out with a tool, not to state it.
+- Don't ask it to write out its reasoning; ask for results and evidence.

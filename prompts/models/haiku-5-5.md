@@ -1,0 +1,8 @@
+- Keep each instruction to one well-defined piece of work, with exact file paths, names and expected behaviour. Leave little to infer.
+- Say to keep working until everything listed is done, and to stop only when it can't go on or before a risky step. It can hand work back early.
+- Name the real check to run (the exact test, build or command) and say a syntax check doesn't count. It can report a change as done without exercising it.
+- Say what to do if no check can run: name the one it skipped and why.
+- Tell it not to add features, docs or refactors that weren't asked for, and to mention ideas at the end instead.
+- When the answer could have changed recently (versions, prices, APIs), give today's date and tell it to search first.
+- Put Aditya's words in the instruction itself. It can ignore requests that only show up in files or tool output.
+- Don't ask it to write out its reasoning; ask for results and evidence.

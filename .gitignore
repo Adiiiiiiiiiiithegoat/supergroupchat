@@ -8,4 +8,5 @@ data/agent-settings.json
 data/mcp-*.json
 data/auth.log
 data/logs/
+data/model-notes/
 data/stopped
