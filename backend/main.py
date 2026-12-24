@@ -779,7 +779,7 @@ def need_run(run_id):
 
 @app.get("/")
 def index():
-    return FileResponse(INDEX)
+    return FileResponse(INDEX, headers={"Cache-Control": "no-cache"})  # revalidate, or a deploy leaves the old page cached
 
 
 @app.get("/favicon.svg")
