@@ -35,6 +35,7 @@ for col in ("auto_resume_at REAL",  # unix seconds; dbs created before auto-resu
             "name TEXT",  # display name; NULL = the workspace folder name
             "executor_bypass INTEGER NOT NULL DEFAULT 1",  # 1 = bypassPermissions (Aditya's terminal), 0 = ask
             "cap_base INTEGER NOT NULL DEFAULT 0",  # round at the last Start/Resume; the cap counts from here
+            "executor_cut TEXT",  # JSON {msg: planner message id, started: unix ts} while an Executor turn is unfinished
             "planner_handoff TEXT"):  # JSON {seen: message id, text}: the Planner's notes for a fresh session after a cold one
     try:
         conn.execute(f"ALTER TABLE runs ADD COLUMN {col}")

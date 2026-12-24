@@ -193,7 +193,7 @@ def git(cwd, *args):
     return (p.stdout + p.stderr).strip(), p.returncode
 
 
-async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, env=None):
+async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, env=None, on_session=None):
     """One claude turn with live streaming to the UI."""
     run = db.get_run(run_id)
 
@@ -236,7 +236,7 @@ async def agent_turn(run_id, thread_id, role, prompt, resume=None, fork=False, e
     try:  # the model is read per turn, so a change applies from this agent's next turn (same session)
         async with session_lock(resume, fork):
             res = await run_turn(role, prompt, run["workspace"], resume=resume, fork=fork, on_text=on_text, on_delta=on_delta,
-                                 on_tool=on_tool, on_proc=on_proc, env=env,
+                                 on_tool=on_tool, on_proc=on_proc, on_session=on_session, env=env,
                                  on_permission=on_permission if role == "executor" else None, **turn_settings(run, role))
         if res.get("session_id"):
             touched[res["session_id"]] = time.time()
@@ -514,11 +514,28 @@ def executor_resume(run):
     return run["executor_session"] if t and time.time() - t < WARM_SECS else None
 
 
-async def executor_step(run_id, thread, instruction, fresh=False):
-    """Returns False if a usage limit cut it off: the round isn't counted or committed, and Resume reruns it."""
+# An Executor turn that was cut off (usage limit, Stop, server restart) continues in its own session, even a cold one:
+# re-writing the cache once costs far less than redoing the work.
+CUT_SAME = ("[From sgc: your last turn was cut off before you finished (usage limit, Stop or a restart). Carry on from "
+            "where you left off and don't redo finished work: it is in this conversation and your edits are on disk. "
+            "First check whatever was in progress, since a command may have been killed midway and services or "
+            "background processes may be gone. Your report should cover the whole instruction, repeated here:]\n\n")
+CUT_NEW = ("[From sgc: your last turn was cut off before you finished (usage limit, Stop or a restart). Your edits are "
+           "still on disk, but a command may have been killed midway and services or background processes may be gone. "
+           "The Planner has since written this new instruction; where it differs from the old one, follow it:]\n\n")
+CUT_LOST = ("[From sgc: an earlier Executor session was cut off partway through this work and can't be reopened, so you "
+            "don't remember it. Its edits are still on disk, uncommitted: read `git status` and `git diff` first and "
+            "continue from there instead of starting over.]\n\n")
+
+
+async def executor_step(run_id, thread, instruction, msg_id, fresh=False):
+    """msg_id: the Planner message holding the instruction. Returns False if a usage limit cut it off: the round isn't
+    counted or committed, and Resume continues it."""
     run = db.get_run(run_id)
     n, ws = run["round"] + 1, run["workspace"]
-    shots, started = sgc_dir(ws, "screenshots"), time.time()
+    cut = json.loads(run["executor_cut"] or "null")
+    same = bool(cut) and cut["msg"] == msg_id
+    shots, started = sgc_dir(ws, "screenshots"), cut["started"] if cut else time.time()
     sgc_dir(ws, "logs")
     instruction += (f"\n\n[Round {n}. Screenshot helper: python \"{SCREENSHOT_TOOL}\" <url-or-html-file> <name> "
                     f"saves .sgc/screenshots/round-{n}-<name>-1440.png and -390.png. Services helper: python "
@@ -526,10 +543,21 @@ async def executor_step(run_id, thread, instruction, fresh=False):
                     f"[--tail N]; logs are in .sgc/logs/<name>.log. Run each helper exactly in that form as its own "
                     f"command from the workspace (round and token are already set): an env-var prefix, cd, && or ; "
                     f"gets it blocked]")
-    resume = None if fresh else executor_resume(run)  # fresh: the Planner moved to an unrelated task
-    res = await agent_turn(run_id, thread["id"], "executor", instruction, resume=resume,
-                           env={"SGC_ROUND": str(n), "SGC_RUN_TOKEN": run_token(run_id),
-                                "SGC_SVC_URL": f"http://127.0.0.1:{PORT}/svc"})
+
+    async def on_session(sid):  # saved up front: Stop or a crash never gets as far as the turn's result
+        await set_run(run_id, executor_session=sid, executor_cut=json.dumps({"msg": msg_id, "started": started}))
+
+    if cut and (same or not fresh):
+        resume, note = run["executor_session"], CUT_SAME if same else CUT_NEW
+    else:  # fresh: the Planner moved to an unrelated task
+        resume, note = None if fresh else executor_resume(run), ""
+    env = {"SGC_ROUND": str(n), "SGC_RUN_TOKEN": run_token(run_id), "SGC_SVC_URL": f"http://127.0.0.1:{PORT}/svc"}
+    res = await agent_turn(run_id, thread["id"], "executor", note + instruction, resume=resume, env=env,
+                           on_session=on_session)
+    if resume and res.get("no_session"):  # cut off before Claude Code saved it, or its history was cleaned up
+        resume = None
+        res = await agent_turn(run_id, thread["id"], "executor", (CUT_LOST if cut else "") + instruction, env=env,
+                               on_session=on_session)
     if res["session_id"]:
         await set_run(run_id, executor_session=res["session_id"])
     if res["model_error"]:
@@ -538,7 +566,7 @@ async def executor_step(run_id, thread, instruction, fresh=False):
     if res["limited"]:
         await post_limit(run_id, thread["id"], "Executor", res, loop=True)
         return False
-    await set_run(run_id, round=n)
+    await set_run(run_id, round=n, executor_cut=None)
     # in a thread: on a big workspace `add -A` takes seconds, and the event loop also feeds every open page
     await asyncio.to_thread(git, ws, "add", "-A")
     out, code = await asyncio.to_thread(git, ws, "commit", "--allow-empty", "-m", f"sgc: round {n}")
@@ -590,7 +618,8 @@ async def drive(run_id):
                            f"{MAX_ROUNDS} rounds since the last Resume; paused. Resume for {MAX_ROUNDS} more.")
                 await set_run(run_id, status="paused")
                 break
-            if not await executor_step(run_id, thread, strip_status(last["content"]), fresh=wants_fresh(last["content"])):
+            if not await executor_step(run_id, thread, strip_status(last["content"]), last["id"],
+                                       fresh=wants_fresh(last["content"])):
                 want_loop[run_id] = False
                 await set_run(run_id, status="paused")
                 break

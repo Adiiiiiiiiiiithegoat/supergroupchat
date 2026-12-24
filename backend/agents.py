@@ -198,11 +198,12 @@ def kill_tree(pid):
 
 
 async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, on_delta=None, on_tool=None, on_proc=None,
-                   env=None, model=None, mcp=None, on_permission=None, bypass=False):
+                   on_session=None, env=None, model=None, mcp=None, on_permission=None, bypass=False):
     """Run one agent turn. Returns {text, session_id, is_error, tools, limited}.
     mcp: names of MCP servers to load (Executor only; the Planner stays read-only and gets none).
     on_permission(request) -> "allow" | "always" | "deny": asked for each Executor tool call outside its allowlist;
     without it those calls are denied.
+    on_session(session_id): called as soon as the session exists, so a turn that gets cut off can be continued.
     bypass: Executor runs in bypassPermissions (everything allowed, like Aditya's terminal) instead of acceptEdits."""
     exe = claude_exe()
     servers = {n: d for n, d in mcp_available(cwd).items() if n in mcp} if role == "executor" and mcp else {}
@@ -277,6 +278,8 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
             elif ev.get("type") == "system" and ev.get("subtype") == "init":
                 version = ev.get("claude_code_version")
                 mcp_status = ev.get("mcp_servers") or []
+                if on_session and ev.get("session_id"):
+                    await on_session(ev["session_id"])
             elif ev.get("type") == "rate_limit_event":
                 rate_info = ev.get("rate_limit_info")
             elif ev.get("type") == "result":
@@ -299,6 +302,7 @@ async def run_turn(role, prompt, cwd, *, resume=None, fork=False, on_text=None, 
     written = u.get("cache_creation_input_tokens", 0)  # billed at 2x input; a big number here is a cold re-write
     return {"text": text, "session_id": (result or {}).get("session_id"), "is_error": result is None or bool(result.get("is_error")),
             "tools": tools, "limited": None if bad_model else usage_limit(result, rate_info, text),
+            "no_session": "No conversation found with session ID" in err,  # --resume of a session that isn't on disk
             "model_error": bad_model, "model": used_model, "version": version,
             "mcp_servers": mcp_status, "usage": {"ctx": ctx, "read": context_tokens(u) - written, "written": written,
                                                   "out": u.get("output_tokens", 0)}}

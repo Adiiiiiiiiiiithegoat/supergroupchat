@@ -24,6 +24,8 @@ async def fake_turn(role, prompt, cwd, **kw):
     if "ask" in res:  # the Executor hits a tool call outside its allowlist
         res = {**res}
         perms.append(await kw["on_permission"](res.pop("ask")))
+    if res.get("session_id") and kw.get("on_session"):
+        await kw["on_session"](res["session_id"])
     if "side_effect" in res:
         res = {**res}
         res.pop("side_effect")(cwd, kw)
@@ -529,6 +531,34 @@ async def test_activity_steps_kept_in_order():
         main.run_turn = fake_turn
     last = db.one("SELECT * FROM messages WHERE run_id=? AND role='planner'", r)
     assert last["meta"]["steps"] == [["text", "Looking at the code."], ["tool", "Read: a.py"]]  # final text not doubled
+
+
+async def test_cut_off_executor_continues_its_session():
+    async def cut_run():
+        r, t = new_run()
+        await main.post(r, t, "planner", "do it\nEXECUTOR: FRESH\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+        await drive_with(r, ("executor", {**LIMITED, "session_id": "cut-1"}))
+        main.touched["cut-1"] = time.time() - 5 * 3600  # the limit took hours to reset: cold
+        resumes.clear()
+        return r, t
+
+    r, t = await cut_run()
+    await drive_with(r, ("executor", {**LIMITED, "session_id": "cut-1"}))  # cut off a second time
+    await drive_with(r, ("executor", {"text": "did it", "session_id": "cut-1"}), DONE)
+    assert [x for x in resumes if x[0] == "executor"] == [("executor", "cut-1")] * 2
+    assert prompts[0].startswith(main.CUT_SAME + "do it")
+    assert db.get_run(r)["executor_cut"] is None and db.get_run(r)["round"] == 1
+
+    r, t = await cut_run()  # Aditya steps in while it's paused: the new instruction still lands in the cut-off session
+    await main.post(r, t, "planner", "do it in blue\nSTATUS: CONTINUE", {"status": "CONTINUE"})
+    await drive_with(r, ("executor", {"text": "did it", "session_id": "cut-1"}), DONE)
+    assert resumes[0] == ("executor", "cut-1") and prompts[0].startswith(main.CUT_NEW + "do it in blue")
+
+    r, t = await cut_run()  # the session is gone from disk: fresh, but told to pick up the edits
+    await drive_with(r, ("executor", {"text": "", "is_error": True, "no_session": True}),
+                     ("executor", {"text": "did it", "session_id": "cut-2"}), DONE)
+    assert resumes[:2] == [("executor", "cut-1"), ("executor", None)] and prompts[1].startswith(main.CUT_LOST + "do it")
+    assert db.get_run(r)["round"] == 1 and db.get_run(r)["executor_session"] == "cut-2"
 
 
 async def run_all():

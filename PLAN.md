@@ -140,6 +140,14 @@
 - [x] Agents end each message with a SUMMARY line (stored in meta, hidden in chat, cut before the Executor sees it)
 - [x] Speaker bars 8px; "runs" shown as "projects" everywhere in the UI
 
+## Rounds, usage, prompting (2026-12-24)
+- [x] A cut-off Executor turn (limit, Stop, restart) continues its own session instead of starting over
+- [ ] An Executor crash is retried once, then pauses; it doesn't count as a round
+- [ ] Executor waits for long jobs inside its turn instead of ending rounds with "still running"
+- [ ] Round counter: `round 16 · 0 of 15 since resume`
+- [ ] 5-hour and weekly usage % with reset times in the control rail, plus tokens per round and per project (no auto-pause)
+- [ ] Planner writes instructions using Anthropic's prompting notes for the Executor's current model; notes made automatically for new models
+
 ## Later
 - [ ] Activity feed: show tool output too, and token-by-token text
 - [ ] Check on the real phone (Ask button, long-press, drawer, live message)

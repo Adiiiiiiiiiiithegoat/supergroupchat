@@ -261,7 +261,7 @@ permission: ask the account owner to raise it (Members → your role), not to ma
 
 - Claude Code's prompt cache lasts an hour. Resuming a session after that re-writes its whole context at 2x the
   input price. So the Executor resumes its session only while the cache is warm (under about 55 min since its
-  last turn) and starts a fresh session otherwise.
+  last turn) and starts a fresh session otherwise. The exception is a turn that was cut off, which always continues.
 - **Cold Planner:** once the Planner's context is over ~40k tokens, a cold session is replaced by a fresh one too
   (side threads included). It starts from the Planner's own handoff notes, which its first keep-alive after new
   chat asks it to write while still warm, plus the chat since those notes. With no notes yet (laptop asleep, usage
@@ -281,7 +281,9 @@ permission: ask the account owner to raise it (Members → your role), not to ma
 
 - A turn counts as limited if the stream's `rate_limit_event` says `rejected`, or if the result is an error with
   status 429 or limit wording. The run pauses and shows the reset time. A limited Executor turn isn't counted or
-  committed, and Resume reruns the same instruction.
+  committed. Resume continues it in the same session, however long the wait was, with a note to carry on from where
+  it left off. Stop and a server restart work the same way (`runs.executor_cut` marks the unfinished turn). If Claude
+  Code no longer has the session, a fresh one is told to pick up from the uncommitted edits.
 - If the reset time is known, the run resumes on its own 60 s after the reset. The header shows "Auto-resuming
   at …" with a Cancel button. Stop, a manual Start or Resume, or a message in the main thread cancels it too. The
   time is stored on the run, so it survives a restart.
